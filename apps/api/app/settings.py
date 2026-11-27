@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     agent_provider: str = "mock"
     agent_step_budget: int = 8
     agent_timeout_seconds: int = 30
+    demo_runtime_enabled: bool = False
 
     # --- api ---
     app_name: str = "ClinLoop API"

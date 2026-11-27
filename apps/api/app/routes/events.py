@@ -6,9 +6,8 @@ Ingest is **idempotent on ``event_id``**:
 * known event_id -> ``409 Conflict`` (the first ingest is never rewritten)
 * invalid body   -> ``422 Unprocessable Entity``
 
-The route persists the event, hands it to the :class:`EventPublisher`
-port, and returns. It does not run the agent — that is the worker's job
-(task 6).
+The local demo persists the event and job in one transaction. The foundation
+mode retains its original publisher port.
 """
 
 from __future__ import annotations
@@ -16,13 +15,20 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
+from apps.api.app.db_models import AgentRunRow, Encounter, OpenLoopRow, Patient, WorkflowWaitRow
 from apps.api.app.db_time import as_utc
-from apps.api.app.dependencies import EventPublisherDep, SessionDep
+from apps.api.app.dependencies import ActorDep, EventPublisherDep, SessionDep
 from apps.api.app.repositories import ClinicalEventRepository
+from apps.api.app.settings import get_settings
 from packages.contracts import (
     ClinicalEvent,
     EventAcceptedResponse,
+    EventType,
+    LoopState,
+    StopReason,
     TimelineEntry,
     TimelineResponse,
     utcnow,
@@ -50,14 +56,11 @@ def ingest_event(
     event: ClinicalEvent,
     session: SessionDep,
     publisher: EventPublisherDep,
+    actor: ActorDep,
 ) -> EventAcceptedResponse:
-    """Persist a clinical event and publish it for the workflow worker.
-
-    The event is stored before it is published so a worker crash cannot
-    lose it; a re-delivery of the same ``event_id`` is rejected with 409
-    rather than silently double-counted.
-    """
+    """Persist a clinical event and schedule it in demo mode."""
     repo = ClinicalEventRepository(session)
+    durable = get_settings().demo_runtime_enabled
 
     if repo.exists(event.event_id):
         raise HTTPException(
@@ -65,16 +68,146 @@ def ingest_event(
             detail=f"event_id {event.event_id} has already been ingested",
         )
 
+    if durable:
+        _validate_demo_event(event, session, actor)
+
     try:
         repo.add(event)
-        session.commit()
-    except ValueError as exc:  # duplicate slipped through a race
-        session.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        if durable:
+            from apps.worker.worker.jobs import enqueue_event
 
-    publisher.publish(event)
+            enqueue_event(session, event.event_id)
+        session.commit()
+    except (ValueError, IntegrityError) as exc:
+        session.rollback()
+        if repo.exists(event.event_id):
+            raise HTTPException(
+                status_code=409, detail=f"event_id {event.event_id} has already been ingested"
+            ) from exc
+        raise
+
+    if not durable:
+        publisher.publish(event)
 
     return EventAcceptedResponse(event_id=event.event_id, accepted=True, duplicate=False)
+
+
+def _validate_demo_event(event: ClinicalEvent, session: SessionDep, actor: ActorDep) -> None:
+    from packages.contracts.runtime import (
+        FollowupIntentCandidate,
+        ResultAcknowledgement,
+        is_susceptibility_followup,
+    )
+
+    if session.get_bind().dialect.name != "sqlite":
+        raise HTTPException(status_code=503, detail="The local demo requires SQLite")
+    patient = session.get(Patient, event.patient_id)
+    encounter = session.get(Encounter, event.encounter_id)
+    if (
+        patient is None
+        or not patient.synthetic
+        or encounter is None
+        or encounter.patient_id != event.patient_id
+    ):
+        raise HTTPException(status_code=422, detail="Unknown synthetic patient or encounter")
+    if max(event.event_time, event.source_time) > utcnow():
+        raise HTTPException(status_code=422, detail="The demo event is not yet visible")
+
+    payload = event.payload
+    intent = event.event_type is EventType.NOTE_CREATED and "item_key" in payload
+    response = (
+        event.event_type is EventType.PROGRESS_NOTE_CREATED and "acknowledges_event_id" in payload
+    )
+    if intent or response:
+        if (
+            actor.role not in {"PHYSICIAN", "CLINICIAN"}
+            or actor.actor_id != event.actor.actor_id
+            or actor.role != event.actor.role
+        ):
+            raise HTTPException(status_code=403, detail="Matching demo clinician identity required")
+        if intent:
+            candidate = FollowupIntentCandidate.model_validate(
+                {"item_key": payload["item_key"], "goal": payload.get("goal", payload.get("text"))}
+            )
+            if candidate.item_key != payload["item_key"]:
+                raise HTTPException(status_code=422, detail="Invalid plan item_key")
+            if "text" in payload and (
+                not isinstance(payload["text"], str) or not payload["text"].strip()
+            ):
+                raise HTTPException(status_code=422, detail="Invalid note text")
+        else:
+            acknowledgement = ResultAcknowledgement.model_validate(
+                {k: payload[k] for k in ResultAcknowledgement.model_fields if k in payload}
+            )
+            identifiers = ("acknowledges_event_id", "loop_id", "next_item_key")
+            if any(payload[k] != getattr(acknowledgement, k) for k in identifiers if k in payload):
+                raise HTTPException(status_code=422, detail="Invalid acknowledgement identifier")
+            if acknowledgement.next_item_key and not acknowledgement.loop_id:
+                raise HTTPException(status_code=422, detail="A follow-up requires loop_id")
+            if acknowledgement.loop_id:
+                loop = session.get(OpenLoopRow, acknowledgement.loop_id)
+                wait = session.get(WorkflowWaitRow, acknowledgement.loop_id)
+                if (
+                    loop is None
+                    or wait is None
+                    or (loop.patient_id, loop.encounter_id, loop.owner)
+                    != (event.patient_id, event.encounter_id, actor.actor_id)
+                ):
+                    raise HTTPException(status_code=422, detail="Unknown matching demo loop")
+                if loop.state not in {LoopState.WAITING_EVENT, LoopState.RESULT_AVAILABLE}:
+                    raise HTTPException(
+                        status_code=409, detail="This demo loop has already changed"
+                    )
+                if session.scalar(
+                    select(AgentRunRow.run_id)
+                    .where(
+                        AgentRunRow.loop_id == loop.loop_id,
+                        AgentRunRow.stop_reason == StopReason.CONFLICTED_EVIDENCE,
+                    )
+                    .limit(1)
+                ):
+                    raise HTTPException(
+                        status_code=409, detail="This demo loop requires conflict review"
+                    )
+                if (
+                    wait.ready_event_id is not None
+                    and wait.ready_event_id != acknowledgement.acknowledges_event_id
+                ):
+                    raise HTTPException(status_code=422, detail="Result does not match the loop")
+                target = ClinicalEventRepository(session).get(acknowledgement.acknowledges_event_id)
+                if (
+                    target is None
+                    or target.event_type is not EventType.LAB_RESULT_CREATED
+                    or target.actor.role not in {"LABORATORY", "LAB_SYSTEM"}
+                    or (target.patient_id, target.encounter_id)
+                    != (loop.patient_id, loop.encounter_id)
+                    or target.payload.get("item_key") != wait.item_key
+                    or target.event_time > event.event_time
+                ):
+                    raise HTTPException(status_code=422, detail="Result does not match the loop")
+                if acknowledgement.next_item_key and not is_susceptibility_followup(
+                    wait.item_key, acknowledgement.next_item_key
+                ):
+                    raise HTTPException(
+                        status_code=422, detail="Follow-up must match this specimen"
+                    )
+    if event.event_type is EventType.LAB_RESULT_CREATED and "item_key" in payload:
+        if (
+            actor.role not in {"LABORATORY", "LAB_SYSTEM"}
+            or event.actor.role != actor.role
+            or event.actor.actor_id != actor.actor_id
+        ):
+            raise HTTPException(
+                status_code=403, detail="Matching demo laboratory identity required"
+            )
+        item_key = payload["item_key"]
+        if (
+            not isinstance(item_key, str)
+            or not item_key.strip()
+            or item_key != item_key.strip()
+            or len(item_key) > 128
+        ):
+            raise HTTPException(status_code=422, detail="Invalid result item_key")
 
 
 @router.get(

@@ -71,6 +71,7 @@ def _build_allowed_transitions() -> dict[LoopState, frozenset[LoopState]]:
     # IN_PROGRESS checkpoint (labs often return asynchronously).
     allowed[LoopState.ORDERED].add(LoopState.RESULT_AVAILABLE)
     allowed[LoopState.ACTION_REQUESTED].add(LoopState.RESULT_AVAILABLE)
+    allowed[LoopState.WAITING_EVENT].add(LoopState.RESULT_AVAILABLE)
 
     # --- exception edges ---
     # Anything still active may fall into a waiting/exception state.
@@ -133,6 +134,7 @@ SYSTEM_DRIVEN_EDGES: frozenset[tuple[LoopState, LoopState]] = frozenset(
         (LoopState.IN_PROGRESS, LoopState.RESULT_AVAILABLE),
         (LoopState.IN_PROGRESS, LoopState.WAITING_EVENT),
         (LoopState.RESULT_AVAILABLE, LoopState.WAITING_EVENT),
+        (LoopState.WAITING_EVENT, LoopState.RESULT_AVAILABLE),
     }
 )
 

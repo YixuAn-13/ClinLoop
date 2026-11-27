@@ -60,17 +60,51 @@
           "events"
         ],
         "summary": "Ingest a clinical event",
-        "description": "Persist a clinical event and publish it for the workflow worker.\n\nThe event is stored before it is published so a worker crash cannot\nlose it; a re-delivery of the same ``event_id`` is rejected with 409\nrather than silently double-counted.",
+        "description": "Persist a clinical event and schedule it in demo mode.",
         "operationId": "ingest_event_api_v1_events_post",
+        "parameters": [
+          {
+            "name": "X-Actor-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Actor-Id"
+            }
+          },
+          {
+            "name": "X-Actor-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Actor-Role"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ClinicalEvent"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -900,6 +934,117 @@
           }
         }
       }
+    },
+    "/api/v1/worklist": {
+      "get": {
+        "tags": [
+          "worklist"
+        ],
+        "summary": "List Ready",
+        "operationId": "list_ready_api_v1_worklist_get",
+        "parameters": [
+          {
+            "name": "X-Actor-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Actor-Id"
+            }
+          },
+          {
+            "name": "X-Actor-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Actor-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorklistEntry"
+                  },
+                  "title": "Response List Ready Api V1 Worklist Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events/{event_id}/processing": {
+      "get": {
+        "tags": [
+          "worklist"
+        ],
+        "summary": "Get Processing",
+        "operationId": "get_processing_api_v1_events__event_id__processing_get",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Event Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventProcessingStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1026,6 +1171,63 @@
         ],
         "title": "EventAcceptedResponse",
         "description": "202 response for ``POST /api/v1/events``."
+      },
+      "EventProcessingStatus": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "title": "Event Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "DONE",
+              "FAILED"
+            ],
+            "title": "Status"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "diagnostic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnostic"
+          },
+          "mode": {
+            "type": "string",
+            "const": "scripted",
+            "title": "Mode",
+            "default": "scripted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id",
+          "status",
+          "attempts",
+          "last_error"
+        ],
+        "title": "EventProcessingStatus"
       },
       "EventType": {
         "type": "string",
@@ -1722,6 +1924,67 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WorklistEntry": {
+        "properties": {
+          "patient_id": {
+            "type": "string",
+            "title": "Patient Id"
+          },
+          "encounter_id": {
+            "type": "string",
+            "title": "Encounter Id"
+          },
+          "loop_id": {
+            "type": "string",
+            "title": "Loop Id"
+          },
+          "intent_id": {
+            "type": "string",
+            "title": "Intent Id"
+          },
+          "plan_event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Event Id"
+          },
+          "result_event_id": {
+            "type": "string",
+            "title": "Result Event Id"
+          },
+          "result_evidence_id": {
+            "type": "string",
+            "title": "Result Evidence Id"
+          },
+          "goal": {
+            "type": "string",
+            "title": "Goal"
+          },
+          "ready_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ready At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "patient_id",
+          "encounter_id",
+          "loop_id",
+          "intent_id",
+          "plan_event_id",
+          "result_event_id",
+          "result_evidence_id",
+          "goal",
+          "ready_at"
+        ],
+        "title": "WorklistEntry"
       }
     }
   },

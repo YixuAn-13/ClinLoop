@@ -22,6 +22,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -32,9 +33,12 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.engine.interfaces import Dialect
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import TypeDecorator
 
 from apps.api.app.db import Base
+from apps.api.app.db_time import as_utc_optional
 from packages.contracts.enums import (
     AgentStepKind,
     EventType,
@@ -60,6 +64,8 @@ __all__ = [
     "ReviewDecisionRow",
     "HandoffReportRow",
     "AuditLogRow",
+    "WorkflowJobRow",
+    "WorkflowWaitRow",
     "JSONPayloadMixin",
     "TimestampMixin",
 ]
@@ -352,6 +358,65 @@ class AuditLogRow(TimestampMixin, JSONPayloadMixin, Base):
     __table_args__ = (
         Index("ix_audit_logs_entity_time", "entity_type", "entity_id", "created_at"),
         Index("ix_audit_logs_action", "action"),
+    )
+
+
+class WorkflowJobRow(TimestampMixin, Base):
+    """Processing metadata for one sealed clinical event."""
+
+    __tablename__ = "workflow_jobs"
+
+    event_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("clinical_events.event_id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="PENDING")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    last_error: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('PENDING', 'DONE', 'FAILED')", name="ck_workflow_jobs_status"),
+        CheckConstraint("attempts BETWEEN 0 AND 3", name="ck_workflow_jobs_attempts"),
+        Index("ix_workflow_jobs_pending", "status", "created_at", "event_id"),
+    )
+
+
+class _UTCDateTime(TypeDecorator[datetime]):
+    """Preserve aware UTC workflow timestamps across SQLite round trips."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        return as_utc_optional(value)
+
+    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        return as_utc_optional(value)
+
+
+class WorkflowWaitRow(Base):
+    """The expected lab item and its eventual result for one workflow loop."""
+
+    __tablename__ = "workflow_waits"
+
+    loop_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("open_loops.loop_id", ondelete="CASCADE"), primary_key=True
+    )
+    item_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    not_before: Mapped[datetime] = mapped_column(_UTCDateTime(), nullable=False)
+    ready_event_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("clinical_events.event_id"), nullable=True
+    )
+    ready_evidence_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("evidence_nodes.evidence_id"), nullable=True
+    )
+    ready_at: Mapped[datetime | None] = mapped_column(_UTCDateTime(), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "(ready_event_id IS NULL AND ready_evidence_id IS NULL AND ready_at IS NULL) OR "
+            "(ready_event_id IS NOT NULL AND ready_evidence_id IS NOT NULL AND ready_at IS NOT NULL)",
+            name="ck_workflow_waits_ready_result",
+        ),
     )
 
 
