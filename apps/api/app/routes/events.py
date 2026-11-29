@@ -33,6 +33,7 @@ from packages.contracts import (
     TimelineResponse,
     utcnow,
 )
+from packages.contracts.runtime import DecisionMode
 
 __all__ = ["router", "MAX_TIMELINE_HOURS"]
 
@@ -60,7 +61,8 @@ def ingest_event(
 ) -> EventAcceptedResponse:
     """Persist a clinical event and schedule it in demo mode."""
     repo = ClinicalEventRepository(session)
-    durable = get_settings().demo_runtime_enabled
+    settings = get_settings()
+    durable = settings.demo_runtime_enabled
 
     if repo.exists(event.event_id):
         raise HTTPException(
@@ -68,15 +70,30 @@ def ingest_event(
             detail=f"event_id {event.event_id} has already been ingested",
         )
 
+    model_name = None
     if durable:
-        _validate_demo_event(event, session, actor)
+        _validate_demo_event(event, session, actor, decision_mode=settings.clinloop_decision_mode)
+        if settings.clinloop_decision_mode == "http":
+            from apps.worker.worker.providers import DecisionProviderError, build_decision_provider
+
+            try:
+                provider = build_decision_provider(settings)
+            except DecisionProviderError as exc:
+                raise HTTPException(status_code=503, detail=exc.code) from None
+            assert provider is not None
+            model_name = provider.name
 
     try:
         repo.add(event)
         if durable:
             from apps.worker.worker.jobs import enqueue_event
 
-            enqueue_event(session, event.event_id)
+            enqueue_event(
+                session,
+                event.event_id,
+                decision_mode=settings.clinloop_decision_mode,
+                model_name=model_name,
+            )
         session.commit()
     except (ValueError, IntegrityError) as exc:
         session.rollback()
@@ -92,15 +109,19 @@ def ingest_event(
     return EventAcceptedResponse(event_id=event.event_id, accepted=True, duplicate=False)
 
 
-def _validate_demo_event(event: ClinicalEvent, session: SessionDep, actor: ActorDep) -> None:
+def _validate_demo_event(
+    event: ClinicalEvent, session: SessionDep, actor: ActorDep, *, decision_mode: DecisionMode
+) -> None:
+    from apps.worker.worker.lifecycle import validate_stage_payload
     from packages.contracts.runtime import (
         FollowupIntentCandidate,
+        ModelIntentRequest,
         ResultAcknowledgement,
         is_susceptibility_followup,
     )
 
-    if session.get_bind().dialect.name != "sqlite":
-        raise HTTPException(status_code=503, detail="The local demo requires SQLite")
+    if session.get_bind().dialect.name not in {"sqlite", "postgresql"}:
+        raise HTTPException(status_code=503, detail="The demo requires SQLite or PostgreSQL")
     patient = session.get(Patient, event.patient_id)
     encounter = session.get(Encounter, event.encounter_id)
     if (
@@ -112,9 +133,14 @@ def _validate_demo_event(event: ClinicalEvent, session: SessionDep, actor: Actor
         raise HTTPException(status_code=422, detail="Unknown synthetic patient or encounter")
     if max(event.event_time, event.source_time) > utcnow():
         raise HTTPException(status_code=422, detail="The demo event is not yet visible")
+    try:
+        validate_stage_payload(event, actor)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
 
     payload = event.payload
-    intent = event.event_type is EventType.NOTE_CREATED and "item_key" in payload
+    model_intent = event.event_type is EventType.NOTE_CREATED and decision_mode == "http"
+    intent = model_intent or (event.event_type is EventType.NOTE_CREATED and "item_key" in payload)
     response = (
         event.event_type is EventType.PROGRESS_NOTE_CREATED and "acknowledges_event_id" in payload
     )
@@ -125,7 +151,9 @@ def _validate_demo_event(event: ClinicalEvent, session: SessionDep, actor: Actor
             or actor.role != event.actor.role
         ):
             raise HTTPException(status_code=403, detail="Matching demo clinician identity required")
-        if intent:
+        if model_intent:
+            ModelIntentRequest.bind(payload, encounter.payload.get("followup_options"))
+        elif intent:
             candidate = FollowupIntentCandidate.model_validate(
                 {"item_key": payload["item_key"], "goal": payload.get("goal", payload.get("text"))}
             )

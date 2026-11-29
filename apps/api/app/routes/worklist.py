@@ -12,6 +12,7 @@ from sqlalchemy import select
 from apps.api.app.db_models import (
     AgentRunRow,
     ClinicalIntentRow,
+    EvidenceNodeRow,
     OpenLoopRow,
     WorkflowJobRow,
     WorkflowWaitRow,
@@ -19,19 +20,27 @@ from apps.api.app.db_models import (
 from apps.api.app.dependencies import ActorDep, SessionDep
 from apps.api.app.settings import get_settings
 from packages.contracts import LoopState, StopReason
+from packages.contracts.runtime import is_susceptibility_followup
 
 router = APIRouter(tags=["worklist"])
 
 
-class WorklistEntry(BaseModel):
+class WaitingEntry(BaseModel):
     patient_id: str
     encounter_id: str
     loop_id: str
     intent_id: str
+    goal: str
+    item_key: str
+    plan_text: str | None
+
+
+class WorklistEntry(WaitingEntry):
     plan_event_id: str | None
     result_event_id: str
     result_evidence_id: str
-    goal: str
+    result_summary: str
+    next_item_key: str | None
     ready_at: datetime
 
 
@@ -41,7 +50,25 @@ class EventProcessingStatus(BaseModel):
     attempts: int
     last_error: str | None
     diagnostic: str | None = None
-    mode: Literal["scripted"] = "scripted"
+    mode: Literal["scripted", "http"]
+    model: str | None
+
+
+class DemoStatus(BaseModel):
+    enabled: bool
+    mode: Literal["scripted", "http"]
+    model: str | None = None
+
+
+@router.get("/demo/status", response_model=DemoStatus)
+def demo_status() -> DemoStatus:
+    settings = get_settings()
+    mode = settings.clinloop_decision_mode if settings.demo_runtime_enabled else "scripted"
+    return DemoStatus(
+        enabled=settings.demo_runtime_enabled,
+        mode=mode,
+        model=(settings.clinloop_model_name or None) if mode == "http" else None,
+    )
 
 
 def _require_demo() -> None:
@@ -49,34 +76,82 @@ def _require_demo() -> None:
         raise HTTPException(status_code=404, detail="Local demo runtime is not enabled")
 
 
-@router.get("/worklist", response_model=list[WorklistEntry])
-def list_ready(session: SessionDep, actor: ActorDep) -> list[WorklistEntry]:
+def _worklist_query(actor: ActorDep, state: LoopState):
     _require_demo()
     if actor.role not in {"PHYSICIAN", "CLINICIAN"}:
         raise HTTPException(status_code=403, detail="Clinician role required")
-
-    rows = session.execute(
-        select(OpenLoopRow, WorkflowWaitRow, ClinicalIntentRow.source_event_id)
+    return (
+        select(OpenLoopRow, WorkflowWaitRow, ClinicalIntentRow)
         .join(WorkflowWaitRow, WorkflowWaitRow.loop_id == OpenLoopRow.loop_id)
-        .join(ClinicalIntentRow, ClinicalIntentRow.intent_id == OpenLoopRow.intent_id)
-        .where(OpenLoopRow.owner == actor.actor_id, OpenLoopRow.state == LoopState.RESULT_AVAILABLE)
+        .join(
+            ClinicalIntentRow,
+            (ClinicalIntentRow.intent_id == OpenLoopRow.intent_id)
+            & (ClinicalIntentRow.patient_id == OpenLoopRow.patient_id)
+            & (ClinicalIntentRow.encounter_id == OpenLoopRow.encounter_id),
+        )
+        .where(OpenLoopRow.owner == actor.actor_id, OpenLoopRow.state == state)
+    )
+
+
+def _waiting_entry(
+    loop: OpenLoopRow, wait: WorkflowWaitRow, intent: ClinicalIntentRow
+) -> WaitingEntry:
+    return WaitingEntry(
+        patient_id=loop.patient_id,
+        encounter_id=loop.encounter_id,
+        loop_id=loop.loop_id,
+        intent_id=loop.intent_id,
+        goal=loop.goal,
+        item_key=wait.item_key,
+        plan_text=intent.text,
+    )
+
+
+@router.get("/worklist/waiting", response_model=list[WaitingEntry])
+def list_waiting(session: SessionDep, actor: ActorDep) -> list[WaitingEntry]:
+    rows = session.execute(
+        _worklist_query(actor, LoopState.WAITING_EVENT).order_by(
+            WorkflowWaitRow.not_before, OpenLoopRow.loop_id
+        )
+    )
+    return [_waiting_entry(loop, wait, intent) for loop, wait, intent in rows]
+
+
+@router.get("/worklist", response_model=list[WorklistEntry])
+def list_ready(session: SessionDep, actor: ActorDep) -> list[WorklistEntry]:
+    rows = session.execute(
+        _worklist_query(actor, LoopState.RESULT_AVAILABLE)
+        .add_columns(EvidenceNodeRow.claim)
+        .join(
+            EvidenceNodeRow,
+            (EvidenceNodeRow.evidence_id == WorkflowWaitRow.ready_evidence_id)
+            & (EvidenceNodeRow.loop_id == OpenLoopRow.loop_id)
+            & (EvidenceNodeRow.patient_id == OpenLoopRow.patient_id),
+        )
         .order_by(WorkflowWaitRow.ready_at.desc(), OpenLoopRow.loop_id)
     )
-    return [
-        WorklistEntry(
-            patient_id=loop.patient_id,
-            encounter_id=loop.encounter_id,
-            loop_id=loop.loop_id,
-            intent_id=loop.intent_id,
-            plan_event_id=source_event_id,
-            result_event_id=wait.ready_event_id,
-            result_evidence_id=wait.ready_evidence_id,
-            goal=loop.goal,
-            ready_at=wait.ready_at,
+    entries = []
+    for loop, wait, intent, result_summary in rows:
+        if not (wait.ready_event_id and wait.ready_evidence_id and wait.ready_at):
+            continue
+        specimen = wait.item_key.rpartition(":")[0]
+        followup_key = f"{specimen}:SUSCEPTIBILITY"
+        entries.append(
+            WorklistEntry(
+                **_waiting_entry(loop, wait, intent).model_dump(),
+                plan_event_id=intent.source_event_id,
+                result_event_id=wait.ready_event_id,
+                result_evidence_id=wait.ready_evidence_id,
+                result_summary=result_summary,
+                next_item_key=(
+                    followup_key
+                    if is_susceptibility_followup(wait.item_key, followup_key)
+                    else None
+                ),
+                ready_at=wait.ready_at,
+            )
         )
-        for loop, wait, source_event_id in rows
-        if wait.ready_event_id and wait.ready_evidence_id and wait.ready_at
-    ]
+    return entries
 
 
 @router.get("/events/{event_id}/processing", response_model=EventProcessingStatus)
@@ -106,4 +181,6 @@ def get_processing(event_id: str, session: SessionDep) -> EventProcessingStatus:
         attempts=row.attempts,
         last_error=row.last_error,
         diagnostic=diagnostic,
+        mode=row.decision_mode,
+        model=row.model_name,
     )

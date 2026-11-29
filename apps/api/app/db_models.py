@@ -372,6 +372,11 @@ class WorkflowJobRow(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="PENDING")
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     last_error: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    decision_mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default="scripted"
+    )
+    model_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    model_decision: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
     __table_args__ = (
         CheckConstraint("status IN ('PENDING', 'DONE', 'FAILED')", name="ck_workflow_jobs_status"),

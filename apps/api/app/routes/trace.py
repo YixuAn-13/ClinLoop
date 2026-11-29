@@ -26,6 +26,9 @@ def trace(loop_id: str, session: SessionDep):
             "steps": row.steps or [],
             "tool_calls": row.tool_calls or [],
             "stop_reason": row.stop_reason,
+            "decision_mode": (row.payload or {}).get("decision_mode"),
+            "model_name": (row.payload or {}).get("model_name"),
+            "model_calls": (row.payload or {}).get("model_calls", []),
         }
         for row in rows
     ]

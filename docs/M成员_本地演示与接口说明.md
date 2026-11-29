@@ -10,7 +10,22 @@
 4. 模拟医生确认 A 的结果，系统记录这次响应，并建立同一标本的药敏等待。药敏结果到达后，A 再次进入列表，可以查到原计划、结果来源、证据和两次运行之间的关联。
 5. 生成 A 的交接草稿，草稿包含尚需跟进的事项和对应来源。逐步演示允许操作者核对后执行封存；自动演示保留草稿。
 
-演示使用脚本化决策：示例事件已经提供结构化的 `item_key` 和目标，当前代码不会从任意自然语言自主提取意图，也没有调用真实大模型。后台处理、数据库、查询工具、来源回跳和交接接口是实际执行的；`mode=scripted` 用来标识决策方式。
+默认使用脚本化模式。真实模型模式读取医生原话和该次就诊可选的已登记检查，返回一个候选检查或空结果。后台核对候选检查后保存等待条件，后续结果、医生确认、状态转换和交接仍由服务端执行。启动模式可在工作台和 `GET /api/v1/demo/status` 核对，每个事件的执行模式随作业保存。
+
+```mermaid
+flowchart LR
+    A["查房、医嘱、执行、检验、病程"] --> B["API 保存事件与作业"]
+    B --> C[("SQLite 或 PostgreSQL")]
+    C --> D["Worker 恢复等待事项"]
+    D --> E["同就诊同标本的只读取证"]
+    E --> D
+    D --> C
+    D --> H["可选模型：识别查房意图"]
+    H --> D
+    C --> F["跨患者待我继续"]
+    F --> G["医生确认、二次等待、交接"]
+    G --> B
+```
 
 ## 启动环境
 
@@ -44,7 +59,27 @@ API 默认地址为 `http://127.0.0.1:8000`。如果还需要查看原有医生�
 .\scripts\dev.ps1 web
 ```
 
-原工作台默认地址为 `http://127.0.0.1:5173/?patient=P-1001`。现有页面能继续查看原有患者工作台功能；跨患者「待我继续」区域和对应医生操作按钮尚未接入页面，目前通过下面的演示脚本和接口查看。完成使用后，在各自的窗口按 `Ctrl+C` 关闭进程。
+工作台地址为 `http://127.0.0.1:5173/?patient=P-1001`，项目展示页为 `http://127.0.0.1:5173/?view=overview`。进入工作台后点击「填入演示医生」。在「待我继续」打开事项，即可切到对应患者和就诊，查看原始结果，提交「确认结果」或「确认并等待药敏」。确认成功后才会显示下一阶段。完成使用后在各窗口按 `Ctrl+C`。
+
+## 启用真实模型或独立 MCP
+
+本地验证使用 [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) 和 [Qwen2.5 1.5B Instruct 的 Q4_K_M 权重](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF)。模型文件约 1.12 GB。将官方 Windows 版本解压到独立目录，用下面的命令启动。替换为本机的模型实际路径。
+
+```powershell
+.\llama-server.exe -m '.\qwen2.5-1.5b-instruct-q4_k_m.gguf' --alias Qwen2.5-1.5B-Instruct-Q4_K_M --host 127.0.0.1 --port 18532 -c 8192 -t 4 --no-webui
+```
+
+在 API 和 Worker 的启动窗口分别设置以下变量，再执行前面的启动命令。
+
+```powershell
+$env:CLINLOOP_DECISION_MODE = 'http'
+$env:CLINLOOP_MODEL_ENDPOINT = 'http://127.0.0.1:18532/v1/chat/completions'
+$env:CLINLOOP_MODEL_NAME = 'Qwen2.5-1.5B-Instruct-Q4_K_M'
+```
+
+团队若指定在线服务，把地址改为支持 JSON Schema 的 HTTPS Chat Completions 端点，把模型名改为该服务的模型标识，并在本机设置 `CLINLOOP_MODEL_API_KEY`。仅提交合成病例。模型调用有时限，异常会显示独立错误。使用离线脚本模式时，两端设回 `CLINLOOP_DECISION_MODE=scripted`。
+
+默认进程内读取证据。要验证独立 MCP，在完成迁移后以同一个数据库文件运行 `dev.ps1 mcp -DatabasePath 'artifacts/demo-01.sqlite3'`，并在 Worker 启动前设置 `CLINLOOP_MCP_ENDPOINT=http://127.0.0.1:8001/mcp`。MCP 仅提供只读工具，应用会用事件库核对返回的来源。[完整容器环境](development/full-environment.md)
 
 ## 按步骤运行
 
@@ -61,7 +96,7 @@ $env:PYTHONUTF8 = '1'
 
 ```powershell
 $env:PYTHONUTF8 = '1'
-.\.venv\Scripts\python.exe -m scripts.run_demo --auto
+.\.venv\Scripts\python.exe -m scripts.run_demo --auto --timeout 40 --record artifacts/demo-run.json
 ```
 
 `--auto` 不执行交接封存。换端口时，API 和脚本分别指定相同端口，例如 `dev.ps1 api ... -ApiPort 18529`，脚本加 `--base-url http://127.0.0.1:18529`。如同时启动 Web，也要给 `dev.ps1 web` 指定同一个 `-ApiPort`。
@@ -77,12 +112,15 @@ $env:PYTHONUTF8 = '1'
 | 提交计划、结果或医生响应 | `POST /events` | 新事件返回 `202`，重复事件 ID 返回 `409`；事件与待处理作业一起保存。请求头身份需与事件中的医生或检验系统身份相符。 |
 | 查看处理状态 | `GET /events/{event_id}/processing` | 返回 `PENDING`、`DONE` 或 `FAILED`，以及尝试次数、错误码、诊断信息 `diagnostic` 和 `mode`。`DONE` 表示作业执行完毕，界面仍需检查诊断并重新读取事项状态。 |
 | 查看跨患者待继续事项 | `GET /worklist` | 请求头使用 `X-Actor-Id: DR-001`、`X-Actor-Role: PHYSICIAN`。只返回该医生当前 `RESULT_AVAILABLE` 的事项。 |
+| 查看仍在等待的事项 | `GET /worklist/waiting` | 使用同一医生身份头，返回该医生当前等待的检查和原计划。 |
 | 查看原计划和事项证据 | `GET /loops/{loop_id}` | 返回事项、意图原文和证据摘要。 |
 | 回看原始证据 | `GET /evidence/{evidence_id}/source` | 返回证据对应的原始事件，包括患者、就诊、来源和内容。 |
 | 查看恢复轨迹 | `GET /loops/{loop_id}/trace` | 返回触发事件、工具调用、结果引用及 `resumed_from_run_id`。 |
 | 生成、读取和封存交接 | `POST /patients/{patient_id}/handoff/draft?encounter_id=...`、`GET /handoff/{handoff_id}`、`POST /handoff/{handoff_id}/seal` | 草稿按就诊读取事项和证据；医生确认封存仍使用原有审核规则。 |
 
-`worklist` 每项包含 `patient_id`、`encounter_id`、`loop_id`、`intent_id`、`plan_event_id`、`result_event_id`、`result_evidence_id`、`goal` 和 `ready_at`。列表的去重依据是具体事项和结果；不能仅凭患者或检查大类合并。
+`worklist` 每项包含患者、就诊、事项、原计划及实际结果的标识，以及 `item_key`、`plan_text`、`result_summary`、`ready_at` 和可空的 `next_item_key`。列表的去重依据是具体事项和结果。
+
+医嘱与执行分别由 `ORDER_UPDATED` 事件的 `payload.stage=ORDER` 和 `EXECUTION` 区分。已知的独立交接记录使用 `HANDOFF_STARTED` 和 `payload.item_keys`。缺口复核只使用在该交接检查点已可见的同患者、同就诊、同事项记录。医嘱、执行、医生响应缺口须有明确到期时间，例如查房事件 `payload.expected_by`。缺口需要医生审核，结果返回只会触发续办提醒。
 
 医生确认通过 `PROGRESS_NOTE_CREATED` 事件提交。`payload` 需要指定 `acknowledges_event_id`；有多个可能匹配的事项时必须指定 `loop_id`，匹配范围包括同一医生此前处理过的同键事项。如果要同时创建药敏等待，则必须指定 `loop_id` 和 `next_item_key`。例如，对 `SPEC-3001:BLOOD_CULTURE` 的确认只能建立 `SPEC-3001:SUSCEPTIBILITY`，不能改成另一份标本。已变化的事项会拒绝过期操作；并发操作在入队后变成过期时，作业显示 `ACKNOWLEDGEMENT_STALE`。提交后先查询事件处理状态，再刷新工作列表和事项详情。
 
@@ -90,8 +128,8 @@ $env:PYTHONUTF8 = '1'
 
 工具只读取调查时已接收、事件时间和来源时间均已到达的记录。查不到结果时继续等待；查询失败和匹配不明确会记录为作业错误，而不会伪造来源。演示模式下失败最多自动尝试三次，最终状态为 `FAILED`。可先检查 `GET /events/{event_id}/processing`、API 和 Worker 窗口；当前没有人工重试失败作业的界面，重新演示请使用新数据库。
 
-## 已验证和仍需接续的工作
+## 复现与验收
 
-2026 年 11 月 27 日，在本机使用两套新 SQLite 数据库进行了实际 API 与 Worker 联调。第一套按自动模式从空库运行完整流程；第二套在药敏事件提交前停止 Worker，确认事件进入 `PENDING`，重启后恢复处理，并在人工输入确认后完成模拟封存。第一套中 B 的结果、A 的血培养和药敏结果从系统接收到待继续状态的时间分别约为 0.87、0.83 和 0.98 秒。第二套药敏事件约 15.37 秒，其中包含人为停止和重启 Worker 的时间；这只是本机演示记录，不代表实际环境性能。11 月 28 日在补充边界处理后，使用另一套新库再次运行了自动演示。
+演示需使用新数据库。脚本输出的 JSON 记录实际作业状态、用时、当前事项和交接来源。浏览器复核可使用 `scripts.browser_demo`，需要安装 Playwright、系统 Chrome，以及录屏所需的 Playwright FFmpeg。原始演练数据和录屏与代码包分发。另一位同学按文档独立启动后的结果应另外记录。
 
-本机自动化验证覆盖跨患者、错误标本和就诊、结果先于等待、重复事件、Worker 重启、工具失败、模糊确认和交接来源。11 月 28 日完整 Python 测试为 337 项通过；原有前端测试为 35 项通过，前端构建和代码检查通过。Windows 检出文件使用 CRLF 时，前端默认格式检查会因换行符提示失败；使用 `npm run format:check -- --end-of-line crlf` 可通过。尚需接续的是 X 负责的跨患者页面、医生操作交互与真正的意图/模型接入，以及双方基于当前接口完成浏览器联调。尚未进行真实模型演示、由另一位同学独立按说明操作、完整录屏或临床系统对接。
+版本用于课程合成病例验证。真实模型目前参与查房意图选择。该版本的缺口复核由显式交接快照触发，稳定性、对照评测和消融记录按各次运行提供，不能视为真实临床部署或效果证据。

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import argparse
-import json
-import os
 import re
 import sys
-import tempfile
+from functools import partial
 from pathlib import Path
 
 from eval.baselines.providers import load_provider
+from eval.config import ExperimentConfig
+from eval.freeze_dataset import load_manifest, write_json
 from eval.generators.cases import generate_cases
 from eval.metrics.report import run_all_methods
 from eval.replay.replayer import canonicalize
@@ -26,31 +26,65 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="Synthetic ClinLoop evaluation (default model provider: MOCK)"
     )
-    parser.add_argument("--count", type=int, default=100)
-    parser.add_argument("--seed", type=int, default=20260928)
+    parser.add_argument("--count", type=int)
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--manifest", type=Path, help="Replay a verified frozen dataset.")
+    parser.add_argument("--limit", type=int, help="Replay the first N cases from the manifest.")
+    parser.add_argument("--config", type=Path, help="Durable evaluation experiment settings.")
+    parser.add_argument("--clinloop-runtime", choices=("legacy", "durable"))
+    parser.add_argument("--agent-provider", choices=("scripted", "http"))
     parser.add_argument("--output", type=Path, default=Path("artifacts/eval/report.json"))
     parser.add_argument(
         "--provider",
         help="Optional explicitly configured model provider module:factory; declares kind mock/real",
     )
     options = parser.parse_args(args)
+    if options.manifest and (options.count is not None or options.seed is not None):
+        parser.error("Use --limit to select a prefix of a frozen manifest")
+    if options.limit is not None and (not options.manifest or options.limit < 0):
+        parser.error("--limit requires a manifest and a nonnegative count")
+    if options.clinloop_runtime == "legacy" and (options.agent_provider or options.config):
+        parser.error("--agent-provider and --config require the durable runtime")
     try:
-        cases = generate_cases(options.count, options.seed)
+        manifest = load_manifest(options.manifest) if options.manifest else None
+        seed = options.seed if options.seed is not None else 20260928
+        if manifest:
+            cases = manifest.cases[: options.limit]
+            seed = manifest.seed
+        else:
+            count = options.count if options.count is not None else 100
+            cases = generate_cases(count, seed)
         provider = load_provider(options.provider) if options.provider else None
-        report = run_all_methods(cases, provider, seed=options.seed)
-        data = json.dumps(canonicalize(report), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-        options.output.parent.mkdir(parents=True, exist_ok=True)
-        # Atomic replacement and restrictive local file permissions. No EHR
-        # ingestion, credentials or external raw provider responses are stored.
-        handle, temporary = tempfile.mkstemp(
-            prefix=".eval-", suffix=".json", dir=options.output.parent
+        experiment = runtime_factory = None
+        if options.clinloop_runtime == "durable" or options.config or options.agent_provider:
+            from apps.api.app.settings import Settings
+            from apps.worker.worker.providers import build_decision_provider
+            from eval.baselines.durable import DurableClinLoopAdapter
+
+            experiment = (
+                ExperimentConfig.model_validate_json(options.config.read_bytes())
+                if options.config
+                else ExperimentConfig()
+            )
+            if options.agent_provider:
+                experiment.agent_provider = options.agent_provider
+            model_provider = (
+                build_decision_provider(Settings(clinloop_decision_mode="http"))
+                if experiment.agent_provider == "http"
+                else None
+            )
+            runtime_factory = partial(
+                DurableClinLoopAdapter, experiment, model_provider=model_provider
+            )
+        report = run_all_methods(
+            cases,
+            provider,
+            seed=seed,
+            runtime_factory=runtime_factory,
+            experiment=experiment,
+            dataset_sha256=manifest.dataset_sha256 if manifest else None,
         )
-        try:
-            with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
-                stream.write(data)
-            os.replace(temporary, options.output)
-        finally:
-            Path(temporary).unlink(missing_ok=True)
+        write_json(options.output, canonicalize(report))
     except Exception as exc:
         # Exceptions from external providers can contain credentials or raw
         # responses: report only exception type, not message/traceback.
@@ -60,7 +94,8 @@ def main(argv=None) -> int:
         )
         return 1
     print(
-        f"Evaluated {options.count} synthetic cases; model provider={report.methods['direct_llm'].provider_kind}; report={options.output}"
+        f"Evaluated {report.case_count} synthetic cases; baseline provider={report.methods['direct_llm'].provider_kind}; "
+        f"ClinLoop={report.methods['ClinLoop'].provider_kind}; report={options.output}"
     )
     return 0
 

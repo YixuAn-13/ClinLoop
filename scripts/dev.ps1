@@ -9,7 +9,7 @@ PowerShell windows. Stop each foreground process with Ctrl+C.
 .PARAMETER Command
 install installs the Python and locked Web dependencies.
 seed migrates the SQLite database and registers the two synthetic encounters.
-api, worker, and web start the corresponding local processes.
+api, worker, web, and mcp start the corresponding local processes.
 
 .PARAMETER DatabasePath
 SQLite file for seed, api, and worker. Use the same path for each command.
@@ -21,6 +21,9 @@ Port used by the API and the Web proxy. Pass the same port to api and web.
 .PARAMETER WebPort
 Port used by the Web workspace.
 
+.PARAMETER McpPort
+Port used by the optional read service.
+
 .PARAMETER Python
 Python executable to use. Relative paths start at the repository root.
 By default install creates .venv from Python on PATH and later calls use it.
@@ -31,7 +34,7 @@ By default install creates .venv from Python on PATH and later calls use it.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('install', 'seed', 'api', 'worker', 'web')]
+    [ValidateSet('install', 'seed', 'api', 'worker', 'web', 'mcp')]
     [string] $Command,
 
     [string] $DatabasePath = 'artifacts/demo.sqlite3',
@@ -41,6 +44,8 @@ param(
 
     [ValidateRange(1, 65535)]
     [int] $WebPort = 5173,
+    [ValidateRange(1, 65535)]
+    [int] $McpPort = 8001,
 
     [string] $Python
 )
@@ -125,6 +130,10 @@ try {
         }
         'worker' {
             Invoke-NativeCommand $Python @('-m', 'apps.worker.worker')
+        }
+        'mcp' {
+            Write-Host "MCP http://127.0.0.1:$McpPort/mcp"
+            Invoke-NativeCommand $Python @('-m', 'apps.mcp_server.mcp_server.server', '--port', $McpPort)
         }
         'web' {
             Set-Location -LiteralPath 'apps/web'

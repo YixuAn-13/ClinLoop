@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import BeforeValidator, ConfigDict, Field, model_validator
 
 from packages.contracts.models import AwareDatetime, ClinicalEvent, NonEmptyStr, StrictModel
 
 ItemKey = Annotated[NonEmptyStr, Field(max_length=128)]
 RecordID = Annotated[NonEmptyStr, Field(max_length=64)]
+DecisionMode = Literal["scripted", "http"]
+
+
+def _require_canonical_identifier(value: object) -> object:
+    if isinstance(value, str) and value != value.strip():
+        raise ValueError("follow-up identifier must match its registered form")
+    return value
+
+
+ModelItemKey = Annotated[ItemKey, BeforeValidator(_require_canonical_identifier)]
 
 
 class InvestigationScope(StrictModel):
@@ -43,6 +53,49 @@ class FollowupIntentCandidate(StrictModel):
     goal: NonEmptyStr
 
 
+class ModelFollowupOption(StrictModel):
+    item_key: ModelItemKey
+    label: Annotated[NonEmptyStr, Field(max_length=240)]
+
+
+class ModelIntentRequest(StrictModel):
+    note_text: Annotated[NonEmptyStr, Field(max_length=4000)]
+    followup_options: list[ModelFollowupOption] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def _unique_keys(self) -> ModelIntentRequest:
+        if len({option.item_key for option in self.followup_options}) != len(self.followup_options):
+            raise ValueError("duplicate follow-up option")
+        return self
+
+    @classmethod
+    def bind(cls, payload: dict[str, Any], registered_options: object) -> ModelIntentRequest:
+        if "item_key" in payload or "goal" in payload:
+            raise ValueError("HTTP decision notes require registered options and source text")
+        if not isinstance(registered_options, list):
+            raise ValueError("encounter has no registered follow-up options")
+        request = cls(
+            note_text=payload.get("text"), followup_options=payload.get("followup_options")
+        )
+        registry = [ModelFollowupOption.model_validate(option) for option in registered_options]
+        by_key = {option.item_key: option.label for option in registry}
+        if len(by_key) != len(registry) or any(
+            by_key.get(option.item_key) != option.label for option in request.followup_options
+        ):
+            raise ValueError("follow-up options must match this synthetic encounter's registration")
+        return request
+
+
+class ModelIntentSelection(StrictModel):
+    item_key: ModelItemKey | None
+
+
+class ModelIntentDecision(ModelIntentSelection):
+    duration_ms: int = Field(ge=0)
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+
+
 class ResultAcknowledgement(StrictModel):
     acknowledges_event_id: RecordID
     loop_id: RecordID | None = None
@@ -74,6 +127,11 @@ class ToolExecutionError(RuntimeError):
             "ACKNOWLEDGEMENT_STALE",
             "ACKNOWLEDGEMENT_BLOCKED",
             "INVALID_FOLLOWUP",
+            "MCP_ENDPOINT_INVALID",
+            "MCP_UNAVAILABLE",
+            "MCP_INVALID_RESPONSE",
+            "MCP_SCOPE_MISMATCH",
+            "MCP_SOURCE_MISMATCH",
         }
     )
 

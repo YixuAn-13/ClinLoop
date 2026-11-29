@@ -1,5 +1,7 @@
 # ClinLoop MVP
 
+课程演示支持两名合成患者的跨患者待办、两次异步恢复和证据交接。工作台可使用脚本化决策或真实模型识别查房意图。[启动与演示](docs/M成员_本地演示与接口说明.md) · [接口示例](docs/contracts/demo-api.md) · [容器环境](docs/development/full-environment.md)
+
 事件驱动、可暂停和恢复的住院临床工作流连续性 Agent。
 
 ClinLoop 持续追踪医生提出的 **Clinical Intent**，在医嘱（Plan）→ 执行（Order/Execution）→ 结果（Result）→ 医生响应（Response）→ 交接（Handoff）之间建立可审计的证据链，并把断裂点显式暴露为 **workflow gap** 交回医生审核。

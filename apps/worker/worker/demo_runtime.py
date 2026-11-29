@@ -1,8 +1,4 @@
-"""Deterministic decision adapter and durable workflow for the local synthetic demo.
-
-Demo notes supply explicit item keys. A separate decision provider can later
-produce the same candidate from free text without owning database writes.
-"""
+"""Validate prepared note decisions and execute the durable synthetic workflow."""
 
 from __future__ import annotations
 
@@ -20,7 +16,10 @@ from apps.api.app.repositories import (
     EvidenceRepository,
     LoopRepository,
 )
-from apps.mcp_server.mcp_server.adapters import RepositoryTools
+from apps.worker.worker.jobs import model_request_for_event
+from apps.worker.worker.lifecycle import inspect_handoff, record_stages
+from apps.worker.worker.providers import DecisionProviderError
+from apps.worker.worker.workflow_tools import workflow_tools
 from packages.contracts import (
     ActorRef,
     AgentRun,
@@ -100,10 +99,13 @@ def _tool_call(
 
 
 class DemoWorkflow:
-    def __init__(self, session: Session):
+    def __init__(self, session: Session, job: WorkflowJobRow | None = None):
         self.session = session
         self.as_of = utcnow()
-        self.tools = RepositoryTools(session)
+        self.decision_mode = job.decision_mode if job is not None else "scripted"
+        self.model_name = job.model_name if job is not None else None
+        self.model_decision = job.model_decision if job is not None else None
+        self.tools = workflow_tools(session)
         self.events = ClinicalEventRepository(session)
         self.intents = ClinicalIntentRepository(session)
         self.loops = LoopRepository(session)
@@ -117,9 +119,26 @@ class DemoWorkflow:
             self._result_arrived(event)
         elif event.event_type is EventType.PROGRESS_NOTE_CREATED:
             self._response_arrived(event)
+        record_stages(self.session, event, self.as_of)
+        inspect_handoff(self.session, event, self.as_of)
 
     def _intake(self, event: ClinicalEvent) -> None:
-        candidate = proposed_followup(event)
+        if self.decision_mode == "http":
+            candidate = self._model_followup(event)
+            if candidate is None:
+                self._save_run(
+                    AgentRun(
+                        run_id=_key("RUN", event.event_id),
+                        trigger_event_id=event.event_id,
+                        plan=["模型未从登记检查中识别到明确的跟进事项"],
+                        stop_reason=StopReason.SUFFICIENT_EVIDENCE,
+                        finished_at=utcnow(),
+                    ),
+                    include_model_call=True,
+                )
+                return
+        else:
+            candidate = proposed_followup(event)
         if candidate is None:
             return
         intent = ClinicalIntent(
@@ -133,6 +152,18 @@ class DemoWorkflow:
         )
         self.intents.add(intent)
         self._start_wait(intent, candidate, event, original_plan=event)
+
+    def _model_followup(self, event: ClinicalEvent) -> FollowupIntentCandidate | None:
+        if self.model_decision is None or self.model_decision["state"] != "READY":
+            raise DecisionProviderError("MODEL_INTERRUPTED")
+        item_key = self.model_decision["item_key"]
+        request = model_request_for_event(self.session, event)
+        if item_key is None:
+            return None
+        for option in request.followup_options:
+            if option.item_key == item_key:
+                return FollowupIntentCandidate(item_key=option.item_key, goal=option.label)
+        raise DecisionProviderError("MODEL_SELECTION_INVALID")
 
     def _start_wait(
         self,
@@ -170,9 +201,12 @@ class DemoWorkflow:
         initial_run = self._record_run(
             loop,
             event,
-            "保存待续办条件",
+            "核对模型选择后保存待续办条件"
+            if self.model_decision and event.event_type is EventType.NOTE_CREATED
+            else "保存待续办条件",
             StopReason.WAITING_EXTERNAL_EVENT,
             previous_run=previous_run,
+            include_model_call=event.event_type is EventType.NOTE_CREATED,
         )
         # Reconcile the records already received before the wait was registered.
         try:
@@ -417,7 +451,11 @@ class DemoWorkflow:
             claim=text
             if isinstance(text, str) and text.strip()
             else f"来源记录 {record.payload_ref}",
-            provenance={"event_id": record.event_id, "mode": "scripted"},
+            provenance={
+                "event_id": record.event_id,
+                "mode": self.decision_mode,
+                "model_name": self.model_name,
+            },
             trust_level=TrustLevel.CLINICIAN_CONFIRMED
             if clinician_note
             else TrustLevel.SYSTEM_VERIFIED,
@@ -457,6 +495,7 @@ class DemoWorkflow:
         *,
         calls: list[ToolCall] | None = None,
         previous_run: str | None = None,
+        include_model_call: bool = False,
     ) -> str:
         if previous_run is None:
             previous_run = self.session.scalar(
@@ -489,18 +528,47 @@ class DemoWorkflow:
             stop_reason=stop,
             finished_at=utcnow(),
         )
-        self.runs.create(run)
+        self._save_run(run, include_model_call=include_model_call)
         AuditRepository(self.session).append(
             entity_type="open_loop",
             entity_id=loop.loop_id,
             action="demo_investigation",
             reason=reason,
             source_run_id=run_id,
-            payload={"event_id": event.event_id, "mode": "scripted"},
+            payload={
+                "event_id": event.event_id,
+                "mode": self.decision_mode,
+                "model_name": self.model_name,
+            },
         )
         return run_id
+
+    def _save_run(self, run: AgentRun, *, include_model_call: bool) -> None:
+        self.runs.create(run)
+        row = self.session.get(AgentRunRow, run.run_id)
+        assert row is not None
+        call = self.model_decision if include_model_call else None
+        metadata = (
+            []
+            if call is None
+            else [
+                {
+                    "call_id": call["call_id"],
+                    "model_name": self.model_name,
+                    "duration_ms": call["duration_ms"],
+                    "input_tokens": call["input_tokens"],
+                    "output_tokens": call["output_tokens"],
+                }
+            ]
+        )
+        row.payload = {
+            **row.payload,
+            "decision_mode": self.decision_mode,
+            "model_name": self.model_name,
+            "model_calls": metadata,
+        }
 
 
 def handle_event(session: Session, event: ClinicalEvent) -> None:
     """Stage writes in the transaction owned by the persistent worker."""
-    DemoWorkflow(session).handle(event)
+    DemoWorkflow(session, session.get(WorkflowJobRow, event.event_id)).handle(event)

@@ -126,3 +126,49 @@ export interface HandoffResponse extends HandoffText {
   pending_items: string[];
   confirmed_items: string[];
 }
+
+export interface DemoStatus {
+  enabled: boolean;
+  mode: 'scripted' | 'http';
+  model: string | null;
+}
+
+export interface WaitingItem {
+  patient_id: string;
+  encounter_id: string;
+  loop_id: string;
+  intent_id: string;
+  goal: string;
+  item_key: string;
+  plan_text: string | null;
+}
+
+export interface ReadyItem extends WaitingItem {
+  plan_event_id: string | null;
+  result_event_id: string;
+  result_evidence_id: string;
+  result_summary: string;
+  next_item_key: string | null;
+  ready_at: string;
+}
+
+export type DemoAcknowledgement = Omit<
+  ClinicalEvent,
+  'ingested_at' | 'payload'
+> & {
+  event_type: 'PROGRESS_NOTE_CREATED';
+  payload: {
+    text: string;
+    loop_id: string;
+    acknowledges_event_id: string;
+    next_item_key?: string;
+    next_goal?: string;
+  };
+};
+
+export interface EventProcessing {
+  event_id: string;
+  status: 'PENDING' | 'DONE' | 'FAILED';
+  last_error: string | null;
+  diagnostic: string | null;
+}

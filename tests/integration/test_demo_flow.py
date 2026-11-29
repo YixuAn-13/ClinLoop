@@ -79,6 +79,151 @@ def test_clean_database_has_empty_worklist(demo):
     assert worklist(client) == []
 
 
+def test_console_can_restore_plan_result_and_followup_from_worklist(demo):
+    client, engine = demo
+    assert client.get("/api/v1/demo/status").json() == {
+        "enabled": True,
+        "mode": "scripted",
+        "model": None,
+    }
+    submit(
+        client,
+        event("NOTE", EventType.NOTE_CREATED, item_key="S-A:BLOOD_CULTURE", text="原查房计划"),
+    )
+    submit(
+        client,
+        event(
+            "OTHER-OWNER",
+            EventType.NOTE_CREATED,
+            patient="B",
+            owner="DR-002",
+            item_key="B:TEST",
+            text="其他医生",
+        ),
+    )
+    drain(engine)
+    pending = client.get("/api/v1/worklist/waiting").json()
+    assert [(row["patient_id"], row["item_key"], row["plan_text"]) for row in pending] == [
+        ("A", "S-A:BLOOD_CULTURE", "原查房计划")
+    ]
+    submit(
+        client,
+        event(
+            "LAB",
+            EventType.LAB_RESULT_CREATED,
+            minute=1,
+            item_key="S-A:BLOOD_CULTURE",
+            text="合成结果已回",
+        ),
+    )
+    drain(engine)
+    ready = worklist(client)[0]
+    assert ready["loop_id"] == pending[0]["loop_id"]
+    assert ready["result_summary"] == "合成结果已回"
+    assert ready["plan_text"] == "原查房计划"
+    assert ready["next_item_key"] == "S-A:SUSCEPTIBILITY"
+    assert client.get("/api/v1/worklist/waiting").json() == []
+
+
+@pytest.mark.parametrize(
+    ("missing", "expected"),
+    [
+        ("ORDER", "PLAN_WITHOUT_ORDER"),
+        ("EXECUTION", "ORDER_WITHOUT_EXECUTION"),
+        ("RESPONSE", "RESULT_WITHOUT_ACKNOWLEDGEMENT"),
+        ("HANDOFF", "LOOP_MISSING_FROM_HANDOFF"),
+        (None, None),
+        ("AFTER_CUTOFF", "PLAN_WITHOUT_ORDER"),
+    ],
+)
+def test_workflow_records_and_handoff_checks_are_scoped_and_evidence_backed(
+    demo, missing, expected
+):
+    client, engine = demo
+    item = "S-A:TEST"
+    note = event(
+        "PLAN", EventType.NOTE_CREATED, item_key=item, text="复查后跟进", handoff_required=True
+    )
+    note.payload["expected_by"] = (note.event_time + timedelta(minutes=7)).isoformat()
+    submit(client, note)
+    for stage, minute in (("ORDER", 1), ("EXECUTION", 2)):
+        if stage == missing:
+            submit(
+                client,
+                event(
+                    "OTHER-" + stage,
+                    EventType.ORDER_UPDATED,
+                    minute=minute,
+                    encounter="VA-OTHER",
+                    stage=stage,
+                    item_key=item,
+                    text="另一次就诊",
+                ),
+            )
+            continue
+        if missing == "AFTER_CUTOFF" and stage == "ORDER":
+            minute = 10
+        submit(
+            client,
+            event(
+                stage,
+                EventType.ORDER_UPDATED,
+                minute=minute,
+                stage=stage,
+                item_key=item,
+                text=stage + " source",
+            ),
+        )
+    submit(
+        client, event("RESULT", EventType.LAB_RESULT_CREATED, minute=4, item_key=item, text="结果")
+    )
+    if missing != "RESPONSE":
+        submit(
+            client,
+            event(
+                "RESPONSE",
+                EventType.PROGRESS_NOTE_CREATED,
+                minute=6,
+                acknowledges_event_id="RESULT",
+                text="已确认",
+            ),
+        )
+    drain(engine)
+    submit(
+        client,
+        event(
+            "CHECK",
+            EventType.HANDOFF_STARTED,
+            minute=8,
+            item_keys=[] if missing == "HANDOFF" else [item],
+        ),
+    )
+    drain(engine)
+    findings = client.get("/api/v1/patients/A/findings").json()
+    assert [finding["finding_type"] for finding in findings] == ([expected] if expected else [])
+    for finding in findings:
+        assert finding["requires_review"] and finding["searched_sources"]
+        for evidence_id in finding["supporting_evidence"]:
+            assert (
+                client.get(f"/api/v1/evidence/{evidence_id}/source").json()["encounter_id"] == "VA"
+            )
+    loop_id = client.get("/api/v1/patients/A/loops").json()[0]["loop_id"]
+    evidence = client.get(f"/api/v1/loops/{loop_id}").json()["evidence"]
+    assert any(node["source_id"] == "SRC-EXECUTION" for node in evidence) == (
+        missing != "EXECUTION"
+    )
+
+
+def test_handoff_before_deadline_does_not_turn_wait_into_a_gap(demo):
+    client, engine = demo
+    note = event("PLAN", EventType.NOTE_CREATED, item_key="S-A:TEST", text="复查后跟进")
+    note.payload["expected_by"] = (note.event_time + timedelta(minutes=30)).isoformat()
+    submit(client, note)
+    submit(client, event("CHECK", EventType.HANDOFF_STARTED, minute=8, item_keys=["S-A:TEST"]))
+    drain(engine)
+    assert client.get("/api/v1/patients/A/findings").json() == []
+
+
 def test_interleaved_patients_resume_twice_and_handoff_after_worker_restart(demo):
     client, engine = demo
     submit(

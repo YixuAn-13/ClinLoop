@@ -22,6 +22,15 @@ def replay(case: SyntheticCase, handler: EventHandler) -> ReplayResult:
     by the current event are visible. Late source records cannot leak backwards.
     The complete case and its annotation are never passed to the handler.
     """
+    try:
+        return _replay(case, handler)
+    finally:
+        close = getattr(handler, "close", None)
+        if close is not None:
+            close()
+
+
+def _replay(case: SyntheticCase, handler: EventHandler) -> ReplayResult:
     events = sorted(
         case.events, key=lambda e: (max(e.event_time, e.source_time), e.event_time, e.event_id)
     )
@@ -69,7 +78,7 @@ def canonicalize(value: Any) -> Any:
     """
     runtime_ids: dict[str, str] = {}
     uuid_shape = re.compile(
-        r"(?:RUN|STEP|FND|LOOP|INTENT|HOF|AUD)-[0-9a-f]{12}|[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
+        r"(?:RUN|STEP|FND|LOOP|INTENT|HOF|HAND|AUD)-[0-9a-f]{12}|[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
         re.IGNORECASE,
     )
     runtime_fields = {

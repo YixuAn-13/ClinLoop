@@ -1,5 +1,16 @@
 # Synthetic workflow evaluation
 
+## Course demo replay
+
+To replay the durable course workflow, freeze the cases and select its adapter explicitly. Each case is isolated in a separate database. The adapter reads observable records and scores the actual persisted findings, evidence and draft. The original adapter remains available for reproducing earlier reports.
+
+```powershell
+.venv/Scripts/python.exe -m eval.freeze_dataset --count 100 --seed 20260928 --output artifacts/eval/manifest.json
+.venv/Scripts/python.exe -m eval.run_eval --manifest artifacts/eval/manifest.json --clinloop-runtime durable --agent-provider scripted --output artifacts/eval/durable-scripted.json
+```
+
+`--limit 5 --agent-provider http` runs a model pilot when the Worker model service is configured. This option configures the durable workflow's note selection. The separate `--provider` option configures Direct LLM and RAG + Template. A config with `{"agent_provider":"scripted","trigger_mode":"handoff"}` defers event processing to the handoff checkpoint for a scheduling comparison. Report the provider and configuration of each method when presenting results.
+
 Task11 implements the shared contracts without modifying the existing worker.
 Run from the repository root with Python 3.12:
 

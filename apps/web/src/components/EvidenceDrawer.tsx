@@ -6,13 +6,17 @@ import { Badge, formatTime, Modal, ResourceState } from './shared';
 export default function EvidenceDrawer({
   id,
   patient,
+  encounter,
+  sourceEventId,
   onClose,
   onEncounter,
 }: {
   id: string;
   patient: string;
+  encounter?: string;
+  sourceEventId?: string;
   onClose: () => void;
-  onEncounter: (id: string) => void;
+  onEncounter?: (id: string) => void;
 }) {
   const resource = useResource(
     useCallback(
@@ -23,15 +27,18 @@ export default function EvidenceDrawer({
         ]);
         if (source.patient_id !== patient)
           throw new Error('来源记录与当前患者不匹配，已阻止展示');
+        if (encounter && source.encounter_id !== encounter)
+          throw new Error('来源记录与当前就诊不匹配，已阻止展示');
         if (
           evidence.evidence_id !== id ||
+          (sourceEventId && source.event_id !== sourceEventId) ||
           (source.payload_ref !== evidence.source_id &&
             source.event_id !== evidence.source_id)
         )
           throw new Error('来源记录与证据引用不匹配，已阻止展示');
         return { evidence, source };
       },
-      [id, patient],
+      [id, patient, encounter, sourceEventId],
     ),
   );
   const result = resource.data;
@@ -87,12 +94,14 @@ export default function EvidenceDrawer({
                 </dd>
               </div>
             </dl>
-            <button
-              className="button secondary"
-              onClick={() => onEncounter(result.source.encounter_id)}
-            >
-              选用此就诊 ID
-            </button>
+            {onEncounter && (
+              <button
+                className="button secondary"
+                onClick={() => onEncounter(result.source.encounter_id)}
+              >
+                选用此就诊 ID
+              </button>
+            )}
             <h3 className="raw-heading">原始 ClinicalEvent</h3>
             <p className="panel-note">
               以下为服务返回的完整原始记录，包含 payload、来源时间与记录人。

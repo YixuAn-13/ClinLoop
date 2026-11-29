@@ -35,3 +35,9 @@ READ_TOOLS = (
     "get_patient_evidence",
 )
 WRITE_TOOLS = ("record_review_decision", "seal_handoff_report")
+
+READ_ARGUMENTS = {
+    name: frozenset() if name == "get_patient_snapshot" else frozenset({"hours"})
+    for name in READ_TOOLS
+}
+READ_ARGUMENTS["get_progress_notes"] |= {"result_event_id"}

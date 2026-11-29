@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -17,14 +17,17 @@ import {
   Timer,
   UserRound,
 } from 'lucide-react';
+import { api, ApiError } from './api/client';
 import type { Clinician, ReviewResponse } from './api/types';
-import { usePatientWorkflow } from './hooks/usePatientWorkflow';
+import { usePatientWorkflow, useResource } from './hooks/usePatientWorkflow';
 import PatientTimeline from './components/PatientTimeline';
 import OpenLoopsPanel from './components/OpenLoopsPanel';
 import WorkflowGapsPanel from './components/WorkflowGapsPanel';
 import AgentTracePanel from './components/AgentTracePanel';
 import HandoffDraftPanel from './components/HandoffDraftPanel';
 import EvidenceDrawer from './components/EvidenceDrawer';
+import DemoWorklist, { type WorkItem } from './components/DemoWorklist';
+import ProjectOverview from './components/ProjectOverview';
 import './workspace.css';
 
 const getPatient = () =>
@@ -43,18 +46,41 @@ function Workspace({
   actor,
   hours,
   setHours,
+  workItem,
+  refreshRevision,
 }: {
   patient: string;
   actor: Clinician | null;
   hours: number;
   setHours: (hours: number) => void;
+  workItem: WorkItem | null;
+  refreshRevision: number;
 }) {
   const { timeline, loops, findings } = usePatientWorkflow(patient, hours);
   const [encounter, setEncounter] = useState('');
   const [encounterSource, setEncounterSource] =
     useState('手动输入或从原始证据中选用');
   const [selectedTrace, setSelectedTrace] = useState('');
-  const [evidenceId, setEvidenceId] = useState<string | null>(null);
+  const [evidence, setEvidence] = useState<{
+    id: string;
+    encounter?: string;
+  } | null>(null);
+  const reloadTimeline = timeline.retry;
+  const reloadLoops = loops.retry;
+  const reloadFindings = findings.retry;
+  useEffect(() => {
+    if (!workItem) return;
+    setEncounter(workItem.encounter_id);
+    setEncounterSource('已从所选事项的就诊中带入');
+    setSelectedTrace(workItem.loop_id);
+    setEvidence(null);
+  }, [workItem]);
+  useEffect(() => {
+    if (!refreshRevision) return;
+    reloadTimeline();
+    reloadLoops();
+    reloadFindings();
+  }, [refreshRevision, reloadTimeline, reloadLoops, reloadFindings]);
   const selected = loops.data?.some((loop) => loop.loop_id === selectedTrace)
     ? selectedTrace
     : (loops.data?.[0]?.loop_id ?? '');
@@ -181,7 +207,7 @@ function Workspace({
         <WorkflowGapsPanel
           resource={findings}
           actor={actor}
-          onEvidence={setEvidenceId}
+          onEvidence={(id) => setEvidence({ id })}
           onReviewed={reviewed}
         />
         <AgentTracePanel
@@ -190,23 +216,26 @@ function Workspace({
           onSelect={setSelectedTrace}
         />
         <HandoffDraftPanel
+          key={workItem?.encounter_id ?? ''}
           patient={patient}
           encounter={encounter}
           actor={actor}
           findings={findings}
           onFindings={findings.setData}
+          onEvidence={(id, encounter) => setEvidence({ id, encounter })}
         />
       </div>
-      {evidenceId && (
+      {evidence && (
         <EvidenceDrawer
-          key={evidenceId}
-          id={evidenceId}
+          key={evidence.id}
+          id={evidence.id}
           patient={patient}
-          onClose={() => setEvidenceId(null)}
+          encounter={evidence.encounter}
+          onClose={() => setEvidence(null)}
           onEncounter={(id) => {
             setEncounter(id);
             setEncounterSource('已从当前患者的原始证据记录中选用');
-            setEvidenceId(null);
+            setEvidence(null);
           }}
         />
       )}
@@ -223,6 +252,26 @@ export default function App() {
   const [role, setRole] = useState<Clinician['role'] | ''>('');
   const [activeNav, setActiveNav] = useState('timeline');
   const [navOpen, setNavOpen] = useState(false);
+  const [workItem, setWorkItem] = useState<WorkItem | null>(null);
+  const [refreshRevision, setRefreshRevision] = useState(0);
+  const demo = useResource(
+    useCallback(async (signal: AbortSignal) => {
+      try {
+        return await api.getDemoStatus(signal);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    }, []),
+  );
+  const demoEnabled = demo.data?.enabled === true;
+  const demoLabel = demoEnabled
+    ? demo.data?.mode === 'http'
+      ? `合成病例 · 真实模型${demo.data.model ? ` · ${demo.data.model}` : ''}`
+      : '合成病例 · 脚本化决策'
+    : demo.error
+      ? '合成数据 · 演示状态未取得'
+      : '合成数据 · 基础工作台';
   const actor: Clinician | null =
     actorId.trim() && role ? { actor_id: actorId.trim(), role } : null;
   useEffect(() => {
@@ -231,10 +280,11 @@ export default function App() {
       setPatient(id);
       setPatientInput(id);
       setPatientError('');
+      if (id !== patient) setWorkItem(null);
     };
     window.addEventListener('popstate', handlePop);
     return () => window.removeEventListener('popstate', handlePop);
-  }, []);
+  }, [patient]);
   function loadPatient(event: React.FormEvent) {
     event.preventDefault();
     const id = patientInput.trim();
@@ -242,12 +292,24 @@ export default function App() {
       setPatientError('请填写患者 ID');
       return;
     }
+    setWorkItem(null);
+    showPatient(id);
+  }
+  function showPatient(id: string) {
     setPatientError('');
     setPatient(id);
+    setPatientInput(id);
     const url = new URL(window.location.href);
     url.searchParams.set('patient', id);
     window.history.replaceState(null, '', url);
   }
+  function refreshWorkspace() {
+    setRefreshRevision((value) => value + 1);
+  }
+  if (new URLSearchParams(window.location.search).get('view') === 'overview')
+    return (
+      <ProjectOverview mode={demo.loading ? '正在查询演示模式…' : demoLabel} />
+    );
   return (
     <>
       <div id="console-shell" className="app-shell">
@@ -265,7 +327,13 @@ export default function App() {
           </a>
           <p className="nav-label">医生工作台</p>
           <nav aria-label="工作台导航">
-            {navigation.map(({ id, title, icon: Icon }) => (
+            {(demoEnabled
+              ? [
+                  { id: 'worklist', title: '待我继续', icon: CircleCheck },
+                  ...navigation,
+                ]
+              : navigation
+            ).map(({ id, title, icon: Icon }) => (
               <a
                 key={id}
                 className={activeNav === id ? 'active' : ''}
@@ -307,10 +375,15 @@ export default function App() {
               <span className="breadcrumb-slash">/</span>
               <strong>连续性总览</strong>
             </div>
-            <span className="environment-badge">
-              <span />
-              合成数据演示
-            </span>
+            <div className="demo-header-actions">
+              <a href="?view=overview" className="text-button">
+                项目展示
+              </a>
+              <span className="environment-badge">
+                <span />
+                {demoLabel}
+              </span>
+            </div>
           </header>
           <main id="main-content" className="main-content">
             <div className="page-intro">
@@ -365,7 +438,10 @@ export default function App() {
                     <input
                       id="actor-id"
                       value={actorId}
-                      onChange={(event) => setActorId(event.target.value)}
+                      onChange={(event) => {
+                        setActorId(event.target.value);
+                        setWorkItem(null);
+                      }}
                       placeholder="请填写医生标识"
                       autoComplete="off"
                     />
@@ -375,9 +451,10 @@ export default function App() {
                     <select
                       id="actor-role"
                       value={role}
-                      onChange={(event) =>
-                        setRole(event.target.value as Clinician['role'] | '')
-                      }
+                      onChange={(event) => {
+                        setRole(event.target.value as Clinician['role'] | '');
+                        setWorkItem(null);
+                      }}
                     >
                       <option value="">请选择角色</option>
                       <option value="PHYSICIAN">医生 · PHYSICIAN</option>
@@ -386,14 +463,57 @@ export default function App() {
                   </label>
                 </div>
                 <p>演示身份用于审计归属；生产环境需接入认证。</p>
+                {demoEnabled && !actor && (
+                  <button
+                    className="text-button"
+                    type="button"
+                    onClick={() => {
+                      setActorId('DR-001');
+                      setRole('PHYSICIAN');
+                    }}
+                  >
+                    填入演示医生
+                  </button>
+                )}
               </fieldset>
             </div>
+            {demo.error && (
+              <p className="error-text demo-list-note" role="alert">
+                演示状态查询失败 · {demo.error}{' '}
+                <button className="text-button" onClick={demo.retry}>
+                  重试查询演示状态
+                </button>
+              </p>
+            )}
+            {demoEnabled && (
+              <DemoWorklist
+                key={
+                  actor
+                    ? JSON.stringify([actor.actor_id, actor.role])
+                    : 'no-actor'
+                }
+                actor={actor}
+                selected={workItem}
+                onOpen={(item) => {
+                  showPatient(item.patient_id);
+                  setWorkItem(item);
+                  refreshWorkspace();
+                }}
+                onConfirmed={refreshWorkspace}
+                onTrace={() => {
+                  setActiveNav('trace');
+                  refreshWorkspace();
+                }}
+              />
+            )}
             <Workspace
               key={patient}
               patient={patient}
               actor={actor}
               hours={hours}
               setHours={setHours}
+              workItem={workItem}
+              refreshRevision={refreshRevision}
             />
             <footer className="page-footer">
               <span>ClinLoop · 临床工作流连续性</span>

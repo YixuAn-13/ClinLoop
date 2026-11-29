@@ -935,6 +935,96 @@
         }
       }
     },
+    "/api/v1/demo/status": {
+      "get": {
+        "tags": [
+          "worklist"
+        ],
+        "summary": "Demo Status",
+        "operationId": "demo_status_api_v1_demo_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/worklist/waiting": {
+      "get": {
+        "tags": [
+          "worklist"
+        ],
+        "summary": "List Waiting",
+        "operationId": "list_waiting_api_v1_worklist_waiting_get",
+        "parameters": [
+          {
+            "name": "X-Actor-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Actor-Id"
+            }
+          },
+          {
+            "name": "X-Actor-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Actor-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WaitingEntry"
+                  },
+                  "title": "Response List Waiting Api V1 Worklist Waiting Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/worklist": {
       "get": {
         "tags": [
@@ -1146,6 +1236,39 @@
         "title": "ClinicalEvent",
         "description": "An inbound clinical event on the event stream.\n\n``source_time`` is when the source system recorded it; ``event_time``\nis when it occurred in the patient's timeline. They may differ\n(transcription lag) and are kept separate on purpose."
       },
+      "DemoStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "scripted",
+              "http"
+            ],
+            "title": "Mode"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "mode"
+        ],
+        "title": "DemoStatus"
+      },
       "EventAcceptedResponse": {
         "properties": {
           "event_id": {
@@ -1215,9 +1338,22 @@
           },
           "mode": {
             "type": "string",
-            "const": "scripted",
-            "title": "Mode",
-            "default": "scripted"
+            "enum": [
+              "scripted",
+              "http"
+            ],
+            "title": "Mode"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           }
         },
         "type": "object",
@@ -1225,7 +1361,9 @@
           "event_id",
           "status",
           "attempts",
-          "last_error"
+          "last_error",
+          "mode",
+          "model"
         ],
         "title": "EventProcessingStatus"
       },
@@ -1925,6 +2063,56 @@
         ],
         "title": "ValidationError"
       },
+      "WaitingEntry": {
+        "properties": {
+          "patient_id": {
+            "type": "string",
+            "title": "Patient Id"
+          },
+          "encounter_id": {
+            "type": "string",
+            "title": "Encounter Id"
+          },
+          "loop_id": {
+            "type": "string",
+            "title": "Loop Id"
+          },
+          "intent_id": {
+            "type": "string",
+            "title": "Intent Id"
+          },
+          "goal": {
+            "type": "string",
+            "title": "Goal"
+          },
+          "item_key": {
+            "type": "string",
+            "title": "Item Key"
+          },
+          "plan_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "patient_id",
+          "encounter_id",
+          "loop_id",
+          "intent_id",
+          "goal",
+          "item_key",
+          "plan_text"
+        ],
+        "title": "WaitingEntry"
+      },
       "WorklistEntry": {
         "properties": {
           "patient_id": {
@@ -1942,6 +2130,25 @@
           "intent_id": {
             "type": "string",
             "title": "Intent Id"
+          },
+          "goal": {
+            "type": "string",
+            "title": "Goal"
+          },
+          "item_key": {
+            "type": "string",
+            "title": "Item Key"
+          },
+          "plan_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Text"
           },
           "plan_event_id": {
             "anyOf": [
@@ -1962,9 +2169,20 @@
             "type": "string",
             "title": "Result Evidence Id"
           },
-          "goal": {
+          "result_summary": {
             "type": "string",
-            "title": "Goal"
+            "title": "Result Summary"
+          },
+          "next_item_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Item Key"
           },
           "ready_at": {
             "type": "string",
@@ -1978,10 +2196,14 @@
           "encounter_id",
           "loop_id",
           "intent_id",
+          "goal",
+          "item_key",
+          "plan_text",
           "plan_event_id",
           "result_event_id",
           "result_evidence_id",
-          "goal",
+          "result_summary",
+          "next_item_key",
           "ready_at"
         ],
         "title": "WorklistEntry"

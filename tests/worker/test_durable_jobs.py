@@ -251,7 +251,7 @@ def test_migration_adds_demo_tables_to_existing_sqlite_database(tmp_path, monkey
     ("enabled", "url", "message"),
     [
         ("false", "sqlite:///test.sqlite3", "Set DEMO_RUNTIME_ENABLED=true"),
-        ("true", "postgresql://db/clinloop", "Set DATABASE_URL to the same SQLite file"),
+        ("true", "mysql://db/clinloop", "Set DATABASE_URL to the same SQLite file"),
         ("true", "sqlite:///:memory:", "Set DATABASE_URL to the same SQLite file"),
         ("true", "broken", "Set DATABASE_URL to the same SQLite file"),
     ],

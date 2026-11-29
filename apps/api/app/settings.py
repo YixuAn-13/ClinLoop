@@ -8,7 +8,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from packages.contracts.runtime import DecisionMode
 
 __all__ = ["Settings", "get_settings"]
 
@@ -37,6 +40,12 @@ class Settings(BaseSettings):
     agent_step_budget: int = 8
     agent_timeout_seconds: int = 30
     demo_runtime_enabled: bool = False
+    clinloop_decision_mode: DecisionMode = "scripted"
+    clinloop_model_endpoint: str = ""
+    clinloop_model_name: str = ""
+    clinloop_mcp_endpoint: str = ""
+    clinloop_model_api_key: SecretStr = SecretStr("")
+    clinloop_model_timeout_seconds: float = Field(default=20, gt=0, le=60)
 
     # --- api ---
     app_name: str = "ClinLoop API"

@@ -47,12 +47,14 @@ export default function HandoffDraftPanel({
   actor,
   findings,
   onFindings,
+  onEvidence,
 }: {
   patient: string;
   encounter: string;
   actor: Clinician | null;
   findings: Resource<FindingResponse[]>;
   onFindings: (items: FindingResponse[]) => void;
+  onEvidence: (id: string, encounter: string) => void;
 }) {
   const [report, setReport] = useState<HandoffResponse | null>(null);
   const [text, setText] = useState<HandoffText | null>(null);
@@ -317,7 +319,14 @@ export default function HandoffDraftPanel({
                   <dt>证据 IDs</dt>
                   <dd>
                     {report.evidence_ids.map((id) => (
-                      <code key={id}>{id}</code>
+                      <button
+                        type="button"
+                        className="evidence-link"
+                        key={id}
+                        onClick={() => onEvidence(id, report.encounter_id)}
+                      >
+                        {id}
+                      </button>
                     ))}
                   </dd>
                 </div>

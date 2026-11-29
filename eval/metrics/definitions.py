@@ -12,6 +12,8 @@ from packages.contracts.models import StrictModel
 
 class MetricsReport(StrictModel):
     gap_recall: float = Field(ge=0, le=1)
+    gap_precision: float = Field(ge=0, le=1)
+    gap_f1: float = Field(ge=0, le=1)
     false_alarm_rate: float = Field(ge=0, le=1)
     evidence_coverage: float = Field(ge=0, le=1)
     finding_evidence_coverage: float = Field(ge=0, le=1)
@@ -232,6 +234,8 @@ def compute_metrics(
         counts["omitted_handoff_items"] += len(eligible - included)
     return MetricsReport(
         gap_recall=_ratio(counts["true_positives"], counts["gaps"]),
+        gap_precision=_ratio(counts["true_positives"], counts["predicted_findings"]),
+        gap_f1=_ratio(2 * counts["true_positives"], counts["predicted_findings"] + counts["gaps"]),
         false_alarm_rate=_ratio(counts["false_alarms"], counts["normal_opportunities"]),
         evidence_coverage=_ratio(
             counts["evidence_backed_findings"] + counts["evidence_backed_handoff_items"],

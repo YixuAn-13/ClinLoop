@@ -2,15 +2,20 @@ import type {
   AgentRun,
   ClinicalEvent,
   Clinician,
+  DemoAcknowledgement,
+  DemoStatus,
+  EventProcessing,
   EvidenceSummary,
   FindingResponse,
   HandoffResponse,
   HandoffText,
   LoopDetailResponse,
   LoopSummary,
+  ReadyItem,
   ReviewAction,
   ReviewResponse,
   TimelineResponse,
+  WaitingItem,
 } from './types';
 
 export class ApiError extends Error {
@@ -141,6 +146,39 @@ export class ApiClient {
     return this.request<HandoffResponse>(`/handoff/${encodeURIComponent(id)}`, {
       signal,
     });
+  }
+  getDemoStatus(signal?: AbortSignal) {
+    return this.request<DemoStatus>('/demo/status', { signal });
+  }
+  listReady(actor: Clinician, signal: AbortSignal) {
+    return this.request<ReadyItem[]>('/worklist', {
+      signal,
+      headers: actorHeaders(actor),
+    });
+  }
+  listWaiting(actor: Clinician, signal: AbortSignal) {
+    return this.request<WaitingItem[]>('/worklist/waiting', {
+      signal,
+      headers: actorHeaders(actor),
+    });
+  }
+  submitAcknowledgement(
+    event: DemoAcknowledgement,
+    actor: Clinician,
+    signal: AbortSignal,
+  ) {
+    return this.request<{ event_id: string; accepted: boolean }>('/events', {
+      method: 'POST',
+      headers: { ...actorHeaders(actor), 'Content-Type': 'application/json' },
+      body: JSON.stringify(event),
+      signal,
+    });
+  }
+  getEventProcessing(id: string, actor: Clinician, signal: AbortSignal) {
+    return this.request<EventProcessing>(
+      `/events/${encodeURIComponent(id)}/processing`,
+      { signal, headers: actorHeaders(actor) },
+    );
   }
   async reviewFinding(
     id: string,

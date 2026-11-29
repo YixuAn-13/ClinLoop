@@ -1,0 +1,132 @@
+name: clinloop-demo
+
+x-backend: &backend
+  image: ${COMPOSE_PROJECT_NAME:-clinloop-demo}-backend:local
+  build:
+    context: .
+    dockerfile: infra/backend.Dockerfile
+  init: true
+
+x-store: &store
+  DATABASE_URL: postgresql+psycopg://clinloop_demo:clinloop_demo@postgres:5432/clinloop_demo
+  REDIS_URL: redis://redis:6379/0
+
+x-mode: &mode
+  DEMO_RUNTIME_ENABLED: "true"
+  CLINLOOP_DECISION_MODE: ${CLINLOOP_DECISION_MODE:-scripted}
+  CLINLOOP_MODEL_NAME: ${CLINLOOP_MODEL_NAME:-}
+  CLINLOOP_MODEL_ENDPOINT: ${CLINLOOP_MODEL_ENDPOINT:-}
+  CLINLOOP_MODEL_API_KEY: ${CLINLOOP_MODEL_API_KEY:-}
+  CLINLOOP_MODEL_TIMEOUT_SECONDS: ${CLINLOOP_MODEL_TIMEOUT_SECONDS:-20}
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: clinloop_demo
+      POSTGRES_PASSWORD: clinloop_demo
+      POSTGRES_DB: clinloop_demo
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "clinloop_demo", "-d", "clinloop_demo"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  bootstrap:
+    <<: *backend
+    profiles: [ops]
+    environment:
+      <<: *store
+    command:
+      - sh
+      - -ec
+      - |
+        python -m alembic upgrade head
+        python -m packages.fixtures.live
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    command: ["python", "-m", "uvicorn", "apps.api.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: [*store, *mode]
+    ports:
+      - "127.0.0.1:${CLINLOOP_DEMO_API_PORT:-18000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/readyz', timeout=2).close()"
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mcp:
+    <<: *backend
+    command: ["python", "infra/serve_mcp.py"]
+    environment:
+      <<: *store
+    ports:
+      - "127.0.0.1:${CLINLOOP_DEMO_MCP_PORT:-18001}:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from socket import create_connection; create_connection(('127.0.0.1', 8001), timeout=2).close()"
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "apps.worker.worker"]
+    environment:
+      <<: [*store, *mode]
+      CLINLOOP_MCP_ENDPOINT: http://mcp:8001/mcp
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mcp:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: infra/web.Dockerfile
+    ports:
+      - "127.0.0.1:${CLINLOOP_DEMO_WEB_PORT:-15173}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/api/v1/demo/status"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres:
+  redis:
