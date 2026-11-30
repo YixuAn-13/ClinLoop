@@ -19,6 +19,7 @@ const actionLabel = (item: ReadyItem) =>
 
 function WorkItemDetail({
   item,
+  viewerId,
   actor,
   current,
   attempts,
@@ -26,7 +27,8 @@ function WorkItemDetail({
   onTrace,
 }: {
   item: WorkItem;
-  actor: Clinician;
+  viewerId: string;
+  actor: Clinician | null;
   current: boolean;
   attempts: Map<string, PendingAcknowledgement>;
   onConfirmed: () => void;
@@ -42,12 +44,12 @@ function WorkItemDetail({
         if (
           result.loop.loop_id !== item.loop_id ||
           result.loop.intent_id !== item.intent_id ||
-          result.loop.owner !== actor.actor_id
+          result.loop.owner !== viewerId
         )
           throw new Error('任务详情与所选事项或医生不匹配');
         return result;
       },
-      [actor.actor_id, item.intent_id, item.loop_id],
+      [viewerId, item.intent_id, item.loop_id],
     ),
   );
   const { state, confirm } = useResultConfirmation(
@@ -63,6 +65,7 @@ function WorkItemDetail({
       (record) => record.evidence_id === ready?.result_evidence_id,
     );
   const canConfirm =
+    actor !== null &&
     (actionReady || state.status === 'retry') &&
     state.status !== 'pending' &&
     state.status !== 'done';
@@ -130,6 +133,9 @@ function WorkItemDetail({
       </div>
       {ready && (
         <div className="demo-confirmation">
+          {!actor && (
+            <p className="panel-note">在上方填入演示医生后可确认结果。</p>
+          )}
           {ready.next_item_key && (
             <p className="panel-note">确认后继续等待 {ready.next_item_key}</p>
           )}
@@ -187,12 +193,14 @@ function WorkItemDetail({
 }
 
 export default function DemoWorklist({
+  viewer,
   actor,
   selected,
   onOpen,
   onConfirmed,
   onTrace,
 }: {
+  viewer: Clinician;
   actor: Clinician | null;
   selected: WorkItem | null;
   onOpen: (item: WorkItem) => void;
@@ -206,10 +214,8 @@ export default function DemoWorklist({
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const attempts = useRef(new Map<string, PendingAcknowledgement>());
-  const actorId = actor?.actor_id;
-  const role = actor?.role;
+  const { actor_id: actorId, role } = viewer;
   useEffect(() => {
-    if (!actorId || !role) return;
     const controller = new AbortController();
     const { signal } = controller;
     const identity = { actor_id: actorId, role };
@@ -255,93 +261,91 @@ export default function DemoWorklist({
   return (
     <>
       <Section id="worklist" title="待我继续" english="CROSS-PATIENT WORKLIST">
-        {!actor ? (
-          <p className="panel-note">
-            填写医生 ID 并选择临床角色后查看跨患者事项。
+        {!actor && (
+          <p className="panel-note demo-list-note">
+            正在浏览演示医生 {viewer.actor_id} 的事项。
           </p>
-        ) : (
-          <>
-            {error && (
-              <p className="error-text demo-list-note" role="alert">
-                列表更新失败 · {error}
-                {snapshot && ' · 保留上次取得的事项'}
-              </p>
-            )}
-            {!snapshot && !error && (
-              <p className="panel-note" role="status">
-                正在加载事项…
-              </p>
-            )}
-            {snapshot && (
-              <div className="demo-worklist-columns">
-                <div>
-                  <h3>结果已返回</h3>
-                  {ready.length === 0 && (
-                    <p className="panel-note">暂无待继续事项</p>
-                  )}
-                  <div className="loop-list">
-                    {ready.map((entry) => (
-                      <article className="loop-card" key={resultKey(entry)}>
-                        <p className="meta">
-                          患者 {entry.patient_id} · 就诊 {entry.encounter_id}
-                        </p>
-                        <h3>{entry.goal}</h3>
-                        <p className="panel-note">
-                          原计划 · {entry.plan_text || '暂无文本'}
-                        </p>
-                        <p>新结果 · {entry.result_summary}</p>
-                        <footer>
-                          <span className="meta">
-                            {formatTime(entry.ready_at)} · {actionLabel(entry)}
-                          </span>
-                          <button
-                            className="text-button"
-                            onClick={() => onOpen(entry)}
-                          >
-                            查看事项 <ArrowUpRight size={14} />
-                          </button>
-                        </footer>
-                      </article>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <h3>等待结果</h3>
-                  {waiting.length === 0 && (
-                    <p className="panel-note">暂无等待事项</p>
-                  )}
-                  <div className="loop-list">
-                    {waiting.map((entry) => (
-                      <article className="loop-card" key={entry.loop_id}>
-                        <p className="meta">
-                          患者 {entry.patient_id} · 就诊 {entry.encounter_id}
-                        </p>
-                        <h3>{entry.goal}</h3>
-                        <p className="panel-note">
-                          原计划 · {entry.plan_text || '暂无文本'}
-                        </p>
-                        <footer>
-                          <Badge value="WAITING_EVENT" />
-                          <button
-                            className="text-button"
-                            onClick={() => onOpen(entry)}
-                          >
-                            查看等待 <ArrowUpRight size={14} />
-                          </button>
-                        </footer>
-                      </article>
-                    ))}
-                  </div>
-                </div>
+        )}
+        {error && (
+          <p className="error-text demo-list-note" role="alert">
+            列表更新失败 · {error}
+            {snapshot && ' · 保留上次取得的事项'}
+          </p>
+        )}
+        {!snapshot && !error && (
+          <p className="panel-note" role="status">
+            正在加载事项…
+          </p>
+        )}
+        {snapshot && (
+          <div className="demo-worklist-columns">
+            <div>
+              <h3>结果已返回</h3>
+              {ready.length === 0 && (
+                <p className="panel-note">暂无待继续事项</p>
+              )}
+              <div className="loop-list">
+                {ready.map((entry) => (
+                  <article className="loop-card" key={resultKey(entry)}>
+                    <p className="meta">
+                      患者 {entry.patient_id} · 就诊 {entry.encounter_id}
+                    </p>
+                    <h3>{entry.goal}</h3>
+                    <p className="panel-note">
+                      原计划 · {entry.plan_text || '暂无文本'}
+                    </p>
+                    <p>新结果 · {entry.result_summary}</p>
+                    <footer>
+                      <span className="meta">
+                        {formatTime(entry.ready_at)} · {actionLabel(entry)}
+                      </span>
+                      <button
+                        className="text-button"
+                        onClick={() => onOpen(entry)}
+                      >
+                        查看事项 <ArrowUpRight size={14} />
+                      </button>
+                    </footer>
+                  </article>
+                ))}
               </div>
-            )}
-          </>
+            </div>
+            <div>
+              <h3>等待结果</h3>
+              {waiting.length === 0 && (
+                <p className="panel-note">暂无等待事项</p>
+              )}
+              <div className="loop-list">
+                {waiting.map((entry) => (
+                  <article className="loop-card" key={entry.loop_id}>
+                    <p className="meta">
+                      患者 {entry.patient_id} · 就诊 {entry.encounter_id}
+                    </p>
+                    <h3>{entry.goal}</h3>
+                    <p className="panel-note">
+                      原计划 · {entry.plan_text || '暂无文本'}
+                    </p>
+                    <footer>
+                      <Badge value="WAITING_EVENT" />
+                      <button
+                        className="text-button"
+                        onClick={() => onOpen(entry)}
+                      >
+                        查看等待 <ArrowUpRight size={14} />
+                      </button>
+                    </footer>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </div>
         )}
       </Section>
-      {actor && item && (
+      {item && (
         <WorkItemDetail
           key={isReady(item) ? resultKey(item) : item.loop_id}
           item={item}
+          viewerId={viewer.actor_id}
           actor={actor}
           current={!!current}
           attempts={attempts.current}

@@ -243,6 +243,8 @@ function Workspace({
   );
 }
 
+const demoDoctor: Clinician = { actor_id: 'DR-001', role: 'PHYSICIAN' };
+
 export default function App() {
   const [patient, setPatient] = useState(getPatient);
   const [patientInput, setPatientInput] = useState(patient);
@@ -274,6 +276,7 @@ export default function App() {
       : '合成数据 · 基础工作台';
   const actor: Clinician | null =
     actorId.trim() && role ? { actor_id: actorId.trim(), role } : null;
+  const worklistViewer = actor ?? demoDoctor;
   useEffect(() => {
     const handlePop = () => {
       const id = getPatient();
@@ -468,8 +471,8 @@ export default function App() {
                     className="text-button"
                     type="button"
                     onClick={() => {
-                      setActorId('DR-001');
-                      setRole('PHYSICIAN');
+                      setActorId(demoDoctor.actor_id);
+                      setRole(demoDoctor.role);
                     }}
                   >
                     填入演示医生
@@ -487,11 +490,11 @@ export default function App() {
             )}
             {demoEnabled && (
               <DemoWorklist
-                key={
-                  actor
-                    ? JSON.stringify([actor.actor_id, actor.role])
-                    : 'no-actor'
-                }
+                key={JSON.stringify([
+                  worklistViewer.actor_id,
+                  worklistViewer.role,
+                ])}
+                viewer={worklistViewer}
                 actor={actor}
                 selected={workItem}
                 onOpen={(item) => {

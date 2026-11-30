@@ -127,10 +127,7 @@ it('opens another patient’s ready item, focuses its encounter and trace, and a
   const requests = demo();
   render(<App />);
   expect(await screen.findByText(/脚本化决策/)).toBeVisible();
-  expect(
-    screen.queryByRole('button', { name: '查看事项' }),
-  ).not.toBeInTheDocument();
-  await identifyDemo();
+  expect(screen.getByLabelText('医生 ID')).toHaveValue('');
   expect(screen.getByLabelText('患者 ID')).toHaveValue('P-1001');
   expect(await screen.findByText('跟进尿培养')).toBeVisible();
   expect(screen.getByText('跟进血培养')).toBeVisible();
@@ -151,6 +148,21 @@ it('opens another patient’s ready item, focuses its encounter and trace, and a
     within(detail).getByRole('button', { name: '查看原始结果' }),
   );
   expect(await screen.findByText(/原始尿培养报告/)).toBeVisible();
+});
+
+it('shows results on first load and requires an explicit doctor before confirming them', async () => {
+  const requests = demo();
+  render(<App />);
+  const detail = await openItem();
+  const action = within(detail).getByRole('button', { name: '确认结果' });
+  expect(action).toBeDisabled();
+  expect(screen.getByLabelText('医生 ID')).toHaveValue('');
+  expect(requests.some((request) => request.method === 'POST')).toBe(false);
+
+  await userEvent.click(screen.getByRole('button', { name: '填入演示医生' }));
+  expect(screen.getByLabelText('医生 ID')).toHaveValue('DR-001');
+  await waitFor(() => expect(action).toBeEnabled());
+  expect(requests.some((request) => request.method === 'POST')).toBe(false);
 });
 
 it('shows a truthful HTTP mode and waits for processing before confirming same-specimen follow-up', async () => {

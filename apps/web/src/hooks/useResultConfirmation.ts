@@ -60,7 +60,7 @@ function waitToPoll(signal: AbortSignal) {
 }
 
 export function useResultConfirmation(
-  actor: Clinician,
+  actor: Clinician | null,
   attempts: Map<string, PendingAcknowledgement>,
   onDone: () => void,
 ) {
@@ -75,7 +75,7 @@ export function useResultConfirmation(
   );
 
   async function confirm(item: ReadyItem) {
-    if (active.current) return;
+    if (!actor || active.current) return;
     const controller = new AbortController();
     const { signal } = controller;
     active.current = controller;
