@@ -93,7 +93,8 @@ try {
         DEMO_RUNTIME_ENABLED = 'true'
         CLINLOOP_DECISION_MODE = $Mode
         CLINLOOP_INVESTIGATION_MODE = $InvestigationMode
-        CLINLOOP_MCP_ENDPOINT = if ($WithMcp) { $mcpUrl } else { '' }
+        # Windows PowerShell removes empty environment variables, allowing .env to take over.
+        CLINLOOP_MCP_ENDPOINT = if ($WithMcp) { $mcpUrl } else { ' ' }
         VITE_API_BASE_URL = '/api'
         API_PROXY_TARGET = $apiUrl
     }

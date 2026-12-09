@@ -83,5 +83,5 @@ class NetworkWorkflowTools:
 
 
 def workflow_tools(session: Session) -> RepositoryTools | NetworkWorkflowTools:
-    endpoint = get_settings().clinloop_mcp_endpoint
+    endpoint = get_settings().clinloop_mcp_endpoint.strip()
     return NetworkWorkflowTools(endpoint, session) if endpoint else RepositoryTools(session)

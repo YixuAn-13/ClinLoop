@@ -7,8 +7,10 @@ from sqlalchemy.orm import Session
 
 from apps.api.app.db import build_engine, session_factory
 from apps.api.app.repositories import ClinicalEventRepository, PatientRepository
+from apps.api.app.settings import get_settings
 from apps.api.app.testing import create_schema
 from apps.mcp_server.mcp_server.adapters import RepositoryTools
+from apps.worker.worker.workflow_tools import workflow_tools
 from packages.contracts import ActorRef, ClinicalEvent, EventType
 from packages.contracts.runtime import (
     FollowupIntentCandidate,
@@ -45,6 +47,17 @@ def session() -> Iterator[Session]:
         session.commit()
         yield session
     engine.dispose()
+
+
+def test_blank_endpoint_overrides_dotenv_for_in_process_tools(session, monkeypatch, tmp_path):
+    (tmp_path / ".env").write_text("CLINLOOP_MCP_ENDPOINT=http://127.0.0.1:8001/mcp\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CLINLOOP_MCP_ENDPOINT", " ")
+    get_settings.cache_clear()
+    try:
+        assert isinstance(workflow_tools(session), RepositoryTools)
+    finally:
+        get_settings.cache_clear()
 
 
 def add_event(

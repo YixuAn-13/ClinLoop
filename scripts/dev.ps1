@@ -80,6 +80,9 @@ function Test-PythonVersion {
     if (-not (Get-Command $Executable -ErrorAction SilentlyContinue)) {
         return $false
     }
+    # A missing launcher version can write to stderr in Windows PowerShell 5.1.
+    $ErrorActionPreference = 'Continue'
+    $PSNativeCommandUseErrorActionPreference = $false
     & $Executable @LauncherArguments -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>$null
     return $LASTEXITCODE -eq 0
 }

@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 
 from apps.api.app.db import Base
 from apps.api.app.db_models import (
@@ -178,12 +178,22 @@ def scenario_step(
     step_ids = ids[step - 1]
     if step == len(TITLES):
         if handoff_id is None:
+            # Two requests can reach the last step before either has written the draft.
+            session.rollback()
+            session.execute(text("BEGIN IMMEDIATE"))
             result = groups[5][0]
-            if not any(
-                entry.result_event_id == result.event_id for entry in list_ready(session, DOCTOR)
-            ):
-                raise HTTPException(status_code=409, detail="The follow-up needs to be available")
-            handoff_id = draft(result.patient_id, session, DOCTOR, result.encounter_id).handoff_id
+            handoff_id = _handoff_id(session, result)
+            if handoff_id is None:
+                if not any(
+                    entry.result_event_id == result.event_id
+                    for entry in list_ready(session, DOCTOR)
+                ):
+                    raise HTTPException(
+                        status_code=409, detail="The follow-up needs to be available"
+                    )
+                handoff_id = draft(
+                    result.patient_id, session, DOCTOR, result.encounter_id
+                ).handoff_id
     else:
         for event, event_id in zip(groups[step - 1], step_ids, strict=True):
             job = jobs.get(event_id)
@@ -202,6 +212,14 @@ def scenario_step(
                     if entry is None:
                         raise HTTPException(status_code=409, detail="The result is not available")
                     event.payload["loop_id"] = entry.loop_id
+                elif step == 6:
+                    note = session.get(ClinicalEventRow, ids[4][0])
+                    if note is not None and event.event_time < max(
+                        as_utc(note.event_time), as_utc(note.source_time)
+                    ):
+                        # A clinician can acknowledge the result at the current wall-clock time.
+                        event.source_time = utcnow()
+                        event.event_time = event.source_time
                 _submit(event, session, publisher)
             if step == 4:
                 duplicates = _submit(event, session, publisher)
@@ -221,6 +239,11 @@ def _submit(event: ClinicalEvent, session: SessionDep, publisher: EventPublisher
     except HTTPException as exc:
         if exc.status_code != 409 or session.get(ClinicalEventRow, event.event_id) is None:
             raise
+        if session.get(WorkflowJobRow, event.event_id) is None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Event {event.event_id} has no demo job. Reset the scenario to continue.",
+            ) from exc
         return 409
     return None
 
