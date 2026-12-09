@@ -26,7 +26,10 @@ Port used by the optional read service.
 
 .PARAMETER Python
 Python executable to use. Relative paths start at the repository root.
-By default install creates .venv from Python on PATH and later calls use it.
+During install it is used to create .venv. Later calls default to .venv.
+
+.PARAMETER Dev
+Install the development dependency group with pytest and Ruff.
 
 .EXAMPLE
 ./scripts/dev.ps1 seed -DatabasePath 'artifacts/demo-run-2.sqlite3'
@@ -47,7 +50,8 @@ param(
     [ValidateRange(1, 65535)]
     [int] $McpPort = 8001,
 
-    [string] $Python
+    [string] $Python,
+    [switch] $Dev
 )
 
 $ErrorActionPreference = 'Stop'
@@ -68,21 +72,58 @@ function Invoke-NativeCommand {
     }
 }
 
+function Test-PythonVersion {
+    param(
+        [string] $Executable,
+        [string[]] $LauncherArguments = @()
+    )
+    if (-not (Get-Command $Executable -ErrorAction SilentlyContinue)) {
+        return $false
+    }
+    & $Executable @LauncherArguments -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>$null
+    return $LASTEXITCODE -eq 0
+}
+
 Push-Location -LiteralPath $repository
 try {
-    if ($Command -ne 'web' -and -not $Python) {
-        if ($Command -eq 'install' -and -not (Test-Path -LiteralPath $localPython)) {
-            Invoke-NativeCommand 'python' @('-m', 'venv', $virtualEnvironment)
-        }
-        $Python = if (Test-Path -LiteralPath $localPython) { $localPython } else { 'python' }
-    }
-
     if ($Command -eq 'install') {
-        Invoke-NativeCommand $Python @('-m', 'pip', 'install', '-e', '.')
+        if ($Python -or -not (Test-PythonVersion $localPython)) {
+            $launcherArguments = @()
+            if ($Python) {
+                if (-not (Test-PythonVersion $Python)) {
+                    throw "Python 3.12+ required. Supply a compatible executable with -Python."
+                }
+            } elseif (Test-PythonVersion 'python') {
+                $Python = 'python'
+            } elseif (Test-PythonVersion 'python3.12') {
+                $Python = 'python3.12'
+            } elseif (Test-PythonVersion 'py' @('-3.12')) {
+                $Python = 'py'
+                $launcherArguments = @('-3.12')
+            } elseif (Test-PythonVersion 'py' @('-3')) {
+                $Python = 'py'
+                $launcherArguments = @('-3')
+            } else {
+                throw "Python 3.12+ required. Use -Python <path>, or create .venv with uv venv --python 3.12."
+            }
+            Invoke-NativeCommand $Python ($launcherArguments + @('-m', 'venv', $virtualEnvironment))
+        }
+        $installArguments = @('-m', 'pip', 'install', '-e', '.')
+        if ($Dev) {
+            if (-not (& $localPython -m pip install --help | Select-String -SimpleMatch '--group')) {
+                Invoke-NativeCommand $localPython @('-m', 'pip', 'install', '--upgrade', 'pip>=25.1')
+            }
+            $installArguments += @('--group', 'dev')
+        }
+        Invoke-NativeCommand $localPython $installArguments
         Invoke-NativeCommand 'npm.cmd' @(
             '--prefix', 'apps/web', 'ci', '--workspaces=false', '--no-audit', '--no-fund'
         )
         return
+    }
+
+    if ($Command -ne 'web' -and -not $Python) {
+        $Python = if (Test-Path -LiteralPath $localPython) { $localPython } else { 'python' }
     }
 
     if ($Command -eq 'web') {
