@@ -103,6 +103,28 @@ def test_scoped_labs_returns_only_visible_matching_patient_encounter_and_item(
     assert observed.records[-1].ingested_at == AS_OF
 
 
+@pytest.mark.parametrize(
+    ("method", "event_type"),
+    [
+        ("get_scoped_orders", EventType.ORDER_UPDATED),
+        ("get_scoped_consults", EventType.CONSULT_NOTE_CREATED),
+    ],
+)
+def test_scoped_orders_and_consults_only_return_visible_matching_records(
+    session: Session, scope: InvestigationScope, method: str, event_type: EventType
+) -> None:
+    add_event(session, "visible", event_type=event_type)
+    add_event(session, "other-encounter", event_type=event_type, encounter_id="E-OLD")
+    add_event(session, "other-patient", event_type=event_type, patient_id="P-B", encounter_id="E-B")
+    add_event(session, "too-late", event_type=event_type, received_at=AFTER)
+    add_event(session, "other-item", event_type=event_type, payload={"item_key": "sample-2"})
+    session.commit()
+
+    observed = getattr(RepositoryTools(session), method)(scope)
+    assert observed.ok
+    assert [record.event_id for record in observed.records] == ["visible"]
+
+
 def test_scoped_notes_requires_an_actual_clinician_response_link(
     session: Session, scope: InvestigationScope
 ) -> None:

@@ -49,6 +49,23 @@ class NetworkWorkflowTools:
             raise ToolExecutionError("MCP_SOURCE_MISMATCH")
         return observation
 
+    def _scoped_event_type(
+        self, name: str, scope: InvestigationScope, event_type: EventType
+    ) -> ToolObservation:
+        observation = self._lookup(name, {}, scope)
+        if any(
+            record.event_type is not event_type or record.payload.get("item_key") != scope.item_key
+            for record in observation.records
+        ):
+            raise ToolExecutionError("MCP_SOURCE_MISMATCH")
+        return observation
+
+    def get_scoped_orders(self, scope: InvestigationScope) -> ToolObservation:
+        return self._scoped_event_type("get_orders", scope, EventType.ORDER_UPDATED)
+
+    def get_scoped_consults(self, scope: InvestigationScope) -> ToolObservation:
+        return self._scoped_event_type("get_consults", scope, EventType.CONSULT_NOTE_CREATED)
+
     def get_scoped_progress_notes(
         self, scope: InvestigationScope, *, result_event_id: str
     ) -> ToolObservation:
