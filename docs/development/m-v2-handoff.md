@@ -1,6 +1,6 @@
 # V2.0 成员 M 接入说明
 
-工作分支 `course/m-v2`，团队集成基准 `course/v2-final` 从 `ed37293` 建立。
+工作分支 `course/m-v2`，基于线上团队集成提交 `course/v2-final @ 71d792c`。该提交基于已复验的 `course/m-demo @ ed37293`，并纳入 V2.0 任务书。
 
 ## 本地启动
 
@@ -28,8 +28,8 @@
 ## M 侧实测
 
 - Windows 安装开发依赖，Python 3.14 运行 `python -m scripts.verify_release` 通过。后端 377 项通过，3 项 PostgreSQL 专用用例在常规回归中跳过。前端 43 项通过，构建与 8 例脚本评测冒烟通过。
-- 本地四服务启动后通过 Web 代理推进七步。B 先出现，另一标本未唤醒 A。医生确认后 A 暂时退出，药敏到达后再次出现。实际生成交接草稿、调用封存，重置回第 0 步后重新推进。
-- 外部 Python MCP SDK 调用全部 8 个只读工具。合成病例的血培养结果为 `EVT-1002`，医嘱、采集记录为 `EVT-1001-ORDER` 和 `EVT-1001-EXECUTION`。
+- 本地四服务启动后通过 Web 代理推进七步。B 先出现，另一标本未唤醒 A。医生确认后 A 暂时退出，药敏到达后再次出现。实际生成交接草稿、调用封存，重置回第 0 步后重新推进。浏览器可打开总览和工作台。Ctrl+C 后三个端口释放，Worker 退出。
+- 外部 Python MCP SDK 调用全部 8 个只读工具。合成病例的血培养结果为 `EVT-1002`，医嘱、采集记录为 `EVT-1001-ORDER` 和 `EVT-1001-EXECUTION`。MCP Inspector 实际查询同一结果，见[实跑截图](../../extensions/mcp-host-kit/evidence/inspector-blood-culture.png)。
 - X 的最终分支、展示站、实验汇总和答辩页到位后再联合复核并签认贡献。课程演示使用 Windows 和 SQLite。
 
 ## 答辩的后端与 MCP 讲解
