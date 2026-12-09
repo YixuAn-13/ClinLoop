@@ -1,155 +1,78 @@
-# ClinLoop MVP
+# 临床闭环助手（ClinLoop）· 临床任务跟踪与交接智能体
 
-课程演示支持两名合成患者的跨患者待办、两次异步恢复和证据交接。工作台可使用脚本化决策或真实模型识别查房意图。[启动与演示](docs/M成员_本地演示与接口说明.md) · [接口示例](docs/contracts/demo-api.md) · [容器环境](docs/development/full-environment.md)
+> 厦门大学《学科实践（三）》期末大作业（V2.0 课程工程版）。本项目基于原 ClinLoop 临床工作流原型二次开发，全部使用合成病例数据，用于验证长程事件驱动 Agent、MCP 只读取证与确定性安全守卫机制，不构成真实临床部署或临床有效性证明。
 
-事件驱动、可暂停和恢复的住院临床工作流连续性 Agent。
+## 快速入口（V2.0 唯一生效文档）
 
-ClinLoop 持续追踪医生提出的 **Clinical Intent**，在医嘱（Plan）→ 执行（Order/Execution）→ 结果（Result）→ 医生响应（Response）→ 交接（Handoff）之间建立可审计的证据链，并把断裂点显式暴露为 **workflow gap** 交回医生审核。
+- **V2.0 项目设计蓝图与工程计划书**：[docs/course-v2/00_V2.0_项目设计蓝图与工程实现计划书.md](docs/course-v2/00_V2.0_项目设计蓝图与工程实现计划书.md)
+- **成员 M 专属 AI 执行任务书（`@LiuCoding`）**：[docs/course-v2/01_成员M_AI协作执行任务书.md](docs/course-v2/01_成员M_AI协作执行任务书.md)
+- **成员 X 专属 AI 执行任务书（`@YixuAn-13`，全程零 Docker）**：[docs/course-v2/02_成员X_AI协作执行任务书.md](docs/course-v2/02_成员X_AI协作执行任务书.md)
+- **本地接口与演示说明**：[docs/M成员_本地演示与接口说明.md](docs/M成员_本地演示与接口说明.md) · [docs/contracts/demo-api.md](docs/contracts/demo-api.md)
+- **历史原设计与归档资料**：[docs/_legacy/](docs/_legacy/)（原母项目分支 `main`、`foundation`、`feat-task5-8-agent-runtime`、`feat/doctor-console-eval` 均原样保留在仓库历史中）
 
-> **工程验证，不构成临床有效性证明。** 全部数据为合成或脱敏数据。
+## 1. 我们在解决什么问题
 
-## 1. 产品边界
+住院医生查房时提出跟进计划，检验结果往往在数小时后返回，期间医生需要切换多名患者甚至换班。**临床闭环助手**在模拟医院信息环境中持续追踪医生提出的 `Clinical Intent` 与 `Open Loop`：
 
-ClinLoop **只做**：
+- **异步挂起与跨患者恢复**：结果到达后只唤醒匹配患者、就诊与标本的待办，过滤错误标本与重复事件（`409`）。
+- **官方 MCP 只读取证（`mcp==2.3.0`）**：通过 8 个作用域只读工具核对检验、病程、医嘱与会诊记录，每条结论绑定原始证据 ID。
+- **医生在环与安全守卫（Deterministic Guard）**：不做自动诊断、不自动开立/修改医嘱、不自动关闭高风险任务；所有正式状态变更与交接封存均经确定性守卫与医生确认。
 
-- 追踪 Intent 与 Open Loop 的连续性，产出带证据绑定的 Finding。
-- 暂停（suspend）/ 唤醒（resume）/ 重规划（re-plan）。
-- 生成交接草稿并审计全部状态变化。
-
-ClinLoop **不做**：
-
-- 自动诊断、治疗推荐。
-- 开立、修改或停止医嘱。
-- 自动关闭高风险临床任务。
-- 把模型推断直接写入正式病历。
-
-Agent 只产生**候选状态变化**和证据；状态合法性、权限、审核和安全边界由 **Deterministic Guard** 判定，高风险转换必须经医生审核。
-
-## 2. 架构
+## 2. 仓库目录结构
 
 ```text
-React 医生工作台 (apps/web)
-        │  REST
-        ▼
-FastAPI 业务 API (apps/api)  ──────►  PostgreSQL 16
-        ▲                                     ▲
-        │                                     │
-   Redis Streams (事件总线)                     │
-        │                                     │
-        ▼                                     │
-Python Worker + Workflow Agent (apps/worker) ──┤
-        │  MCP (只读工具白名单)                  │
-        ▼                                     │
-Python MCP Server (apps/mcp_server) ───────────┘
-
-packages/contracts  共享 Pydantic 契约（先于功能冻结）
-packages/domain     状态机、Guard、领域规则
-packages/fixtures   合成病例、事件、种子
-eval/               轨迹生成、回放、baseline、指标
+apps/
+  api/          FastAPI 业务与演示服务（事件接入、待继续列表、证据回跳、交接草稿）
+  worker/       持久化异步 Worker、模型决策端口、动态调查器与安全守卫接入
+  mcp_server/   官方 Python MCP SDK Streamable HTTP 只读工具服务（8 工具）
+  web/          React + Vite 课程作品展示网站 & 临床闭环医生工作台
+packages/
+  contracts/    共享 Pydantic 契约
+  domain/       状态机、Deterministic Guard、领域规则
+  fixtures/     双患者合成病例种子与演示事件
+eval/           合成轨迹生成、回放、对照基线与消融评测
+docs/
+  course-v2/    V2.0 正式蓝图与 M/X 分工任务书
+  contracts/    API 契约
+  _legacy/      历史旧文档归档
+scripts/        Windows 本地开发、演示与回归验收脚本
+tests/          后端、MCP、Worker 与集成测试套件
 ```
 
-主轨迹：**Event Stream → API → Worker → MCP → Workflow Memory → Guard → Doctor Review → Web**。
-Agent 循环：**OBSERVE → REASON → PLAN → ACT → VERIFY**。
+## 3. Windows 零 Docker 本地快速启动（SQLite）
 
-## 3. 安全声明
+前置环境：**Python 3.12+**、**Node.js 22+**、PowerShell。
 
-- 只使用合成或脱敏数据；仓库禁止提交密钥、`.env`、真实患者数据、数据库卷和构建产物。
-- 患者自述证据使用独立 trust level（`PATIENT_REPORTED` + `PENDING_VERIFICATION`），不得升级为 `SYSTEM_VERIFIED`。
-- 每个 Finding 必须记录 `supporting_evidence` 与 `searched_sources`；“未找到记录”不得改写为“不存在”。
-- 医生接受/驳回必须**追加** Audit Log，不得覆盖原始 Agent 输出。
-- 工具调用受白名单、步数预算（默认 8）、超时（默认 30s）和 fallback 约束。
-- 信息不足时输出“需要确认”，不自动补全临床事实。
+```powershell
+# 1. 创建 Python 3.12 环境并安装前后端依赖
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe -e . --group dev
+npm --prefix apps/web ci --workspaces=false --no-audit --no-fund
 
-## 4. 本地启动
+# 2. 初始化全新合成演示库（双患者 P-1001 / P-1002）
+.\scripts\dev.ps1 seed -DatabasePath 'artifacts/demo-01.sqlite3'
 
-前置：Docker、Python 3.12+、Node 22+。
-
-```bash
-# 1. 环境变量
-cp .env.example .env
-
-# 2. Python 依赖
-python -m pip install -e .
-
-# 3. 起数据库和事件总线
-docker compose up -d postgres redis
-
-# 4. 迁移 + 种子
-alembic upgrade head
-python -m packages.fixtures.seed
-
-# 5. 起 API
-make dev            # python -m uvicorn apps.api.app.main:app --reload --port 8000
+# 3. 分别启动 API、Worker、Web（可选第 4 窗口启动独立 MCP 服务）
+.\scripts\dev.ps1 api    -DatabasePath 'artifacts/demo-01.sqlite3'
+.\scripts\dev.ps1 worker -DatabasePath 'artifacts/demo-01.sqlite3'
+.\scripts\dev.ps1 web
 ```
 
-验证：
+打开浏览器访问：
+- 作品展示页：`http://127.0.0.1:5173/?view=overview`
+- 医生工作台：`http://127.0.0.1:5173/?patient=P-1001`
 
-```bash
-curl http://localhost:8000/healthz
-# {"status":"ok"}
+一键全套回归验收：
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.verify_release
 ```
 
-## 5. 测试
+可选容器与独立 PostgreSQL 16 说明见 [docs/development/full-environment.md](docs/development/full-environment.md)。
 
-```bash
-make test            # pytest -q
-make lint            # ruff check . + 前端 lint
-make format-check    # ruff format --check + prettier --check
-```
+## 4. 团队分支与协作约定
 
-前端：
-
-```bash
-npm --prefix apps/web ci
-npm --prefix apps/web run dev
-npm --prefix apps/web run test -- --run
-npm --prefix apps/web run build
-```
-
-工作台地址为 `http://127.0.0.1:5173/?patient=P-1001`。医生身份、证据抽屉、审核、交接编辑和评测说明见 [医生工作台与合成评测](docs/development/doctor-console-evaluation.md)。
-
-## 6. Demo
-
-主 Demo 病例 `P-1001`（`CASE-BLOOD-CULTURE`）：
-
-```text
-09:10 查房复查血培养  → 创建 FOLLOW_RESULT Open Loop
-14:30 血培养阳性      → resume → RESULT_WITHOUT_ACKNOWLEDGEMENT gap
-18:00 医生确认并等待药敏 → re-plan → 新依赖 Loop（等待药敏结果）
-20:00 夜班交接        → Handoff 草稿纳入未闭环高优先级 Loop
-```
-
-运行：
-
-```bash
-python scripts/run_demo.py --patient P-1001
-```
-
-详细步骤见 `docs/demo/runbook.md`（任务 14）。
-
-## 7. 评测
-
-```bash
-python -m eval.run_eval --count 100 --seed 20260928 --output artifacts/eval/report.json
-```
-
-固定 seed 生成至少 100 条合成轨迹，比较四类方法：**Direct LLM**、**RAG + Template**、**Rule Engine**、**ClinLoop**。
-指标：Workflow Gap Recall、False Alarm Rate、Evidence Coverage、Handoff Omission Rate。
-
-默认模型方法使用明确标注的离线 mock，仅验证工程链路。真实模型须显式指定 provider；默认结果不代表 LLM 或 RAG 的效果。详见 [评测说明](eval/README.md)。
-
-## 8. Git / PR 规则
-
-- `main` 是唯一集成分支，**禁止直接 push**。
-- 分支命名：`foundation`、`feat/agent-runtime`、`feat/doctor-console-eval`、`fix/*`、`docs/*`。
-- 所有变更经 PR、CI 与至少一名 reviewer 通过后 **squash merge**。
-- 使用 **Conventional Commits**（`feat:` / `fix:` / `chore:` / `docs:` / `test:` / `refactor:`）。
-- PR 必须包含：变更说明、测试命令与结果、接口变化、UI 截图或录屏、已知限制。
-- 合并顺序：`foundation` → 两条主体 PR 并行 → `integration` → `evaluation-and-demo`。
-
-## 9. 已知限制
-
-- 全部为合成数据，单患者主 Demo。
-- Intent taxonomy 有限（`FOLLOW_RESULT`、`FOLLOW_CONSULT`、`EXECUTE_ORDER`、`UPDATE_PLAN`）。
-- 无真实 EHR / FHIR 写入，MCP Server 只读模拟数据。
-- MVP 未覆盖多患者并发调度与生产级高可用。
+- **主集成分支（默认分支）**：`course/v2-final`（由 M 与 X 通过 PR 合入，保持测试全绿）
+- **成员 M 开发分支**：`course/m-v2`（底座加固、MCP 工具扩展、演示导演 API、开源宿主扩展包、交叉复核）
+- **成员 X 开发分支**：`course/x-v2`（动态多步调查器、对照消融实验、工作台美化与展示网站、答辩收口）
+- **历史基线保留**：`course/m-demo`（`ed37293`）、`feat/doctor-console-eval`（`2795b56`）、`feat-task5-8-agent-runtime`、`foundation`、`main`。
