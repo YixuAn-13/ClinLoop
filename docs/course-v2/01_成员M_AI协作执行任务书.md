@@ -100,7 +100,7 @@
 - **具体实现步骤**：
   1. 启动本地演示数据库（运行完前 4 步使其包含 `P-1001` 的计划、医嘱与血培养结果）和 `.\scripts\dev.ps1 mcp`。
   2. 编写上述配置、`SKILL.md` 和 `verify_host_mcp.py`，运行并保存 `verify_host_mcp.json`。
-  3. 用你本机任意一个开源 Agent 宿主（优先 Claude Code / Codex CLI / 官方 MCP Inspector）挂载 `.mcp.json`，提问“请查询合成患者 `P-1001`（就诊 `ENC-2001`）当前血培养是否已有结果和医生确认，只允许调用只读工具并给出原始记录 ID”，**截 1–2 张清晰截图**存入 `extensions/mcp-host-kit/evidence/`（若录制 20–30 秒短屏给 X 剪进项目介绍视频更佳！）。
+  3. 用你本机任意一个开源 Agent 宿主（优先 Claude Code / Codex CLI / 官方 MCP Inspector）挂载 `.mcp.json`，提问或查询合成患者 `P-1001`（就诊 `ENC-2001`）当前血培养是否已有结果和医生确认，**截 1–2 张清晰截图（必交基线）**存入 `extensions/mcp-host-kit/evidence/`。另 20–30 秒宿主短录屏为**可选加分项（非阻塞）**——如方便录制可提供给 X6 剪入视频，否则 X6 直接使用必交的高清截图与 `verify_host_mcp.py` 终端输出画面。
 - **验收命令与通过标准**：
   ```powershell
   .\.venv\Scripts\python.exe extensions/mcp-host-kit/verify_host_mcp.py --endpoint http://127.0.0.1:8001/mcp --output extensions/mcp-host-kit/evidence/verify_host_mcp.json
@@ -135,7 +135,7 @@
 - **目标**：不阻塞主线的前提下，按需补齐 PG/Compose 证据，并**必做**对 X 侧合入代码的交叉复核（体现真实两人协同质量保障）。
 - **前置依赖**：X 完成 X1–X4 并发起合入请求。
 - **具体步骤**：
-  1. **必做（交叉复核 X 产物）**：拉取 X 的分支合并至 `course/v2-final` 候选提交，在 M 本机使用 `.\scripts\start_demo.ps1` 亲测：
+  1. **必做（在冻结前对候选提交交叉复核）**：拉取包含 X1–X4 的 `course/v2-final` 候选提交（注意：冻结发生在 M5 复核通过并完成必要修复之后），在 M 本机使用 `.\scripts\start_demo.ps1` 亲测：
      - 展示网站 6 个板块渲染正常、无控制台报错、数字与 `evalSummary.json` 一致；
      - 演示导演栏从 1/7 推进到 7/7、人工核对封存、再点击“重置演示”重新跑一遍均丝滑通过；
      - 完整跑通 `.\.venv\Scripts\python.exe -m scripts.verify_release`，退出码 `0`。
