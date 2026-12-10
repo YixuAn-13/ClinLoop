@@ -106,9 +106,19 @@ export interface AgentRun {
   loop_id: string | null;
   intent_id: string | null;
   trigger_event_id: string;
+  resumed_from_run_id?: string | null;
   steps: AgentStep[];
   tool_calls: ToolCall[];
   stop_reason: string | null;
+  decision_mode?: string | null;
+  model_name?: string | null;
+  model_calls?: Array<{
+    call_id?: string;
+    model_name?: string | null;
+    duration_ms?: number | null;
+    input_tokens?: number | null;
+    output_tokens?: number | null;
+  }>;
 }
 export interface HandoffText {
   situation: string;
@@ -171,4 +181,25 @@ export interface EventProcessing {
   status: 'PENDING' | 'DONE' | 'FAILED';
   last_error: string | null;
   diagnostic: string | null;
+}
+
+export interface ScenarioStepInfo {
+  index: number;
+  title: string;
+  status: 'PENDING' | 'DONE' | 'FAILED';
+}
+
+export interface ScenarioState {
+  total_steps: number;
+  current_step: number;
+  steps: ScenarioStepInfo[];
+}
+
+export interface ScenarioStepResponse {
+  step: number;
+  event_ids: string[];
+  summary: string;
+  state: ScenarioState;
+  duplicate_check_status: number | null;
+  handoff_id: string | null;
 }

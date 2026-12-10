@@ -10,15 +10,17 @@ it('offers a separate project overview with the current mode and a link back to 
   demo();
   render(<App />);
   expect(
-    await screen.findByRole('heading', { name: '循程 ClinLoop' }),
+    await screen.findByRole('heading', { name: '临床闭环助手 ClinLoop' }),
   ).toBeVisible();
   expect(await screen.findByText('合成病例 · 脚本化决策')).toBeVisible();
-  expect(screen.getByRole('link', { name: '打开医生工作台' })).toHaveAttribute(
-    'href',
-    '?patient=P-1001',
-  );
   expect(
-    screen.getByText(/按患者、就诊、检查标识和调查截止时间/),
+    screen.getByRole('link', { name: /进入交互医生工作台 Demo/ }),
+  ).toHaveAttribute('href', '?patient=P-1001');
+  expect(screen.getByRole('heading', { name: /对比与消融实验/ })).toBeVisible();
+  expect(
+    screen.getByRole('heading', {
+      name: /官方 MCP 只读工具服务与开源宿主扩展包/,
+    }),
   ).toBeVisible();
 });
 

@@ -50,22 +50,54 @@ function TraceContent({ loopId }: { loopId: string }) {
         <article className="trace-run" key={run.run_id}>
           <header>
             <span className="tiny-id">{run.run_id}</span>
-            {run.stop_reason ? (
-              <Badge value={run.stop_reason} />
-            ) : (
-              <Badge value="运行中" />
-            )}
+            <div className="trace-badges">
+              {run.resumed_from_run_id && (
+                <span className="badge neutral">
+                  续接自 {run.resumed_from_run_id.slice(0, 12)}
+                </span>
+              )}
+              {run.decision_mode && (
+                <span className="badge neutral">
+                  {run.decision_mode === 'http'
+                    ? `模型 · ${run.model_name || 'HTTP'}`
+                    : '脚本化决策'}
+                </span>
+              )}
+              {run.stop_reason ? (
+                <Badge value={run.stop_reason} />
+              ) : (
+                <Badge value="运行中" />
+              )}
+            </div>
           </header>
           <p className="meta">
             触发事件 {run.trigger_event_id} · 意图 {run.intent_id || '未关联'}
+            {run.model_calls && run.model_calls.length > 0 && (
+              <>
+                {' '}
+                · 模型调用 {run.model_calls.length} 次
+                {run.model_calls[0].duration_ms != null
+                  ? `（${run.model_calls[0].duration_ms} ms）`
+                  : ''}
+              </>
+            )}
           </p>
           <ol className="trace-steps">
             {run.steps.map((step, index) => (
-              <li key={step.step_id}>
+              <li
+                key={step.step_id}
+                className={`trace-step-item kind-${step.kind.toLowerCase()}`}
+              >
                 <span className="step-index">{index + 1}</span>
                 <div>
                   <div className="card-top">
-                    <strong>{step.kind}</strong>
+                    <strong>
+                      {step.kind === 'ACT'
+                        ? 'ACT · 只读工具取证'
+                        : step.kind === 'VERIFY'
+                          ? 'VERIFY · 证据核验结论'
+                          : step.kind}
+                    </strong>
                     <time
                       className="meta"
                       dateTime={step.started_at ?? undefined}

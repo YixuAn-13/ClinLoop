@@ -26,6 +26,7 @@ import WorkflowGapsPanel from './components/WorkflowGapsPanel';
 import AgentTracePanel from './components/AgentTracePanel';
 import HandoffDraftPanel from './components/HandoffDraftPanel';
 import EvidenceDrawer from './components/EvidenceDrawer';
+import DemoDirectorBar from './components/DemoDirectorBar';
 import DemoWorklist, { type WorkItem } from './components/DemoWorklist';
 import ProjectOverview from './components/ProjectOverview';
 import './workspace.css';
@@ -325,7 +326,7 @@ export default function App() {
               <HeartPulse size={26} />
             </span>
             <span>
-              ClinLoop<small>临床工作流连续性</small>
+              临床闭环助手<small>ClinLoop · 任务跟踪与交接</small>
             </span>
           </a>
           <p className="nav-label">医生工作台</p>
@@ -379,8 +380,8 @@ export default function App() {
               <strong>连续性总览</strong>
             </div>
             <div className="demo-header-actions">
-              <a href="?view=overview" className="text-button">
-                项目展示
+              <a href="?view=overview" className="button secondary small">
+                课程展示站
               </a>
               <span className="environment-badge">
                 <span />
@@ -489,6 +490,12 @@ export default function App() {
               </p>
             )}
             {demoEnabled && (
+              <DemoDirectorBar
+                viewer={worklistViewer}
+                onUpdated={refreshWorkspace}
+              />
+            )}
+            {demoEnabled && (
               <DemoWorklist
                 key={JSON.stringify([
                   worklistViewer.actor_id,
@@ -519,7 +526,7 @@ export default function App() {
               refreshRevision={refreshRevision}
             />
             <footer className="page-footer">
-              <span>ClinLoop · 临床工作流连续性</span>
+              <span>临床闭环助手 · ClinLoop（厦门大学《学科实践（三）》）</span>
               <span>合成数据 · 证据可追溯 · 医生审核</span>
             </footer>
           </main>
