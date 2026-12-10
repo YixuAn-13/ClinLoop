@@ -16,6 +16,8 @@ from apps.api.app.repositories import (
     EvidenceRepository,
     LoopRepository,
 )
+from apps.api.app.settings import get_settings
+from apps.worker.worker.investigator import DynamicInvestigator
 from apps.worker.worker.jobs import model_request_for_event
 from apps.worker.worker.lifecycle import inspect_handoff, record_stages
 from apps.worker.worker.providers import DecisionProviderError
@@ -103,6 +105,7 @@ class DemoWorkflow:
         self.session = session
         self.as_of = utcnow()
         self.decision_mode = job.decision_mode if job is not None else "scripted"
+        self.investigation_mode = get_settings().clinloop_investigation_mode
         self.model_name = job.model_name if job is not None else None
         self.model_decision = job.model_decision if job is not None else None
         self.tools = workflow_tools(session)
@@ -277,32 +280,58 @@ class DemoWorkflow:
             item_key=wait.item_key,
             as_of=self.as_of,
         )
-        labs = self.tools.get_scoped_labs(scope)
-        matching = [
-            record
-            for record in _required_records(labs)
-            if event_id is None or record.event_id == event_id
-        ]
-        if event_id is None and len(matching) > 1:
-            raise ToolExecutionError("AMBIGUOUS_RESULT")
-        result = matching[0] if matching else None
-        if result is None:
-            if event_id is not None:
-                raise RuntimeError("TRIGGER_RESULT_NOT_VISIBLE")
-            return
-        notes = self.tools.get_scoped_progress_notes(scope, result_event_id=result.event_id)
-        responses = _required_records(notes)
-        evidence = self._attach_evidence(loop, result)
-        run_id = self._record_run(
-            loop,
-            result,
-            "核对检查结果与医生响应",
-            StopReason.SUFFICIENT_EVIDENCE,
-            calls=[
-                _tool_call(labs, result_id=result.event_id),
-                _tool_call(notes, target_id=result.event_id),
-            ],
-        )
+        if self.investigation_mode == "dynamic":
+            trace, result, responses = DynamicInvestigator(self.tools).investigate(
+                scope,
+                goal=loop.goal,
+                trigger_event_id=event_id,
+                owner=loop.owner,
+                loop_id=loop.loop_id,
+            )
+            if result is None:
+                return
+            evidence = self._attach_evidence(loop, result)
+            run_id = self._record_run(
+                loop,
+                result,
+                trace.summary or "动态多步工具调查",
+                trace.stop_reason,
+                calls=trace.tool_calls,
+                steps=trace.steps,
+                extra_payload={
+                    "investigation_mode": "dynamic",
+                    "investigation_outcome": trace.outcome,
+                    "evidence_event_ids": trace.evidence_event_ids,
+                    "budget_used": trace.budget_used,
+                },
+            )
+        else:
+            labs = self.tools.get_scoped_labs(scope)
+            matching = [
+                record
+                for record in _required_records(labs)
+                if event_id is None or record.event_id == event_id
+            ]
+            if event_id is None and len(matching) > 1:
+                raise ToolExecutionError("AMBIGUOUS_RESULT")
+            result = matching[0] if matching else None
+            if result is None:
+                if event_id is not None:
+                    raise RuntimeError("TRIGGER_RESULT_NOT_VISIBLE")
+                return
+            notes = self.tools.get_scoped_progress_notes(scope, result_event_id=result.event_id)
+            responses = _required_records(notes)
+            evidence = self._attach_evidence(loop, result)
+            run_id = self._record_run(
+                loop,
+                result,
+                "核对检查结果与医生响应",
+                StopReason.SUFFICIENT_EVIDENCE,
+                calls=[
+                    _tool_call(labs, result_id=result.event_id),
+                    _tool_call(notes, target_id=result.event_id),
+                ],
+            )
         self._transition(loop, LoopState.RESULT_AVAILABLE, evidence, run_id)
         wait.ready_event_id = result.event_id
         wait.ready_evidence_id = evidence.evidence_id
@@ -494,8 +523,10 @@ class DemoWorkflow:
         stop: StopReason,
         *,
         calls: list[ToolCall] | None = None,
+        steps: list[AgentStep] | None = None,
         previous_run: str | None = None,
         include_model_call: bool = False,
+        extra_payload: dict[str, object] | None = None,
     ) -> str:
         if previous_run is None:
             previous_run = self.session.scalar(
@@ -506,14 +537,10 @@ class DemoWorkflow:
             )
         run_id = _key("RUN", loop.loop_id, event.event_id)
         tool_calls = calls or []
-        run = AgentRun(
-            run_id=run_id,
-            loop_id=loop.loop_id,
-            intent_id=loop.intent_id,
-            trigger_event_id=event.event_id,
-            resumed_from_run_id=previous_run,
-            plan=[reason],
-            steps=[
+        recorded_steps = (
+            steps
+            if steps is not None
+            else [
                 AgentStep(
                     step_id=_key("STEP", run_id, call.tool_name),
                     kind=AgentStepKind.ACT,
@@ -523,12 +550,21 @@ class DemoWorkflow:
                     output_ref=call.result_ref,
                 )
                 for call in tool_calls
-            ],
+            ]
+        )
+        run = AgentRun(
+            run_id=run_id,
+            loop_id=loop.loop_id,
+            intent_id=loop.intent_id,
+            trigger_event_id=event.event_id,
+            resumed_from_run_id=previous_run,
+            plan=[reason],
+            steps=recorded_steps,
             tool_calls=tool_calls,
             stop_reason=stop,
             finished_at=utcnow(),
         )
-        self._save_run(run, include_model_call=include_model_call)
+        self._save_run(run, include_model_call=include_model_call, extra_payload=extra_payload)
         AuditRepository(self.session).append(
             entity_type="open_loop",
             entity_id=loop.loop_id,
@@ -538,12 +574,19 @@ class DemoWorkflow:
             payload={
                 "event_id": event.event_id,
                 "mode": self.decision_mode,
+                "investigation_mode": self.investigation_mode,
                 "model_name": self.model_name,
             },
         )
         return run_id
 
-    def _save_run(self, run: AgentRun, *, include_model_call: bool) -> None:
+    def _save_run(
+        self,
+        run: AgentRun,
+        *,
+        include_model_call: bool,
+        extra_payload: dict[str, object] | None = None,
+    ) -> None:
         self.runs.create(run)
         row = self.session.get(AgentRunRow, run.run_id)
         assert row is not None
@@ -564,8 +607,10 @@ class DemoWorkflow:
         row.payload = {
             **row.payload,
             "decision_mode": self.decision_mode,
+            "investigation_mode": self.investigation_mode,
             "model_name": self.model_name,
             "model_calls": metadata,
+            **(extra_payload or {}),
         }
 
 
