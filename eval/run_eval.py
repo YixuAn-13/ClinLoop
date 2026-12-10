@@ -33,6 +33,9 @@ def main(argv=None) -> int:
     parser.add_argument("--config", type=Path, help="Durable evaluation experiment settings.")
     parser.add_argument("--clinloop-runtime", choices=("legacy", "durable"))
     parser.add_argument("--agent-provider", choices=("scripted", "http"))
+    parser.add_argument("--trigger-mode", choices=("event", "handoff"))
+    parser.add_argument("--tool-policy", choices=("fixed", "dynamic"))
+    parser.add_argument("--no-memory", action="store_true", help="Disable cross-event loop memory.")
     parser.add_argument("--output", type=Path, default=Path("artifacts/eval/report.json"))
     parser.add_argument(
         "--provider",
@@ -43,8 +46,14 @@ def main(argv=None) -> int:
         parser.error("Use --limit to select a prefix of a frozen manifest")
     if options.limit is not None and (not options.manifest or options.limit < 0):
         parser.error("--limit requires a manifest and a nonnegative count")
-    if options.clinloop_runtime == "legacy" and (options.agent_provider or options.config):
-        parser.error("--agent-provider and --config require the durable runtime")
+    if options.clinloop_runtime == "legacy" and (
+        options.agent_provider
+        or options.config
+        or options.trigger_mode
+        or options.tool_policy
+        or options.no_memory
+    ):
+        parser.error("durable experiment flags require --clinloop-runtime durable")
     try:
         manifest = load_manifest(options.manifest) if options.manifest else None
         seed = options.seed if options.seed is not None else 20260928
@@ -56,7 +65,14 @@ def main(argv=None) -> int:
             cases = generate_cases(count, seed)
         provider = load_provider(options.provider) if options.provider else None
         experiment = runtime_factory = None
-        if options.clinloop_runtime == "durable" or options.config or options.agent_provider:
+        if (
+            options.clinloop_runtime == "durable"
+            or options.config
+            or options.agent_provider
+            or options.trigger_mode
+            or options.tool_policy
+            or options.no_memory
+        ):
             from apps.api.app.settings import Settings
             from apps.worker.worker.providers import build_decision_provider
             from eval.baselines.durable import DurableClinLoopAdapter
@@ -68,6 +84,12 @@ def main(argv=None) -> int:
             )
             if options.agent_provider:
                 experiment.agent_provider = options.agent_provider
+            if options.trigger_mode:
+                experiment.trigger_mode = options.trigger_mode
+            if options.tool_policy:
+                experiment.tool_policy = options.tool_policy
+            if options.no_memory:
+                experiment.memory_enabled = False
             model_provider = (
                 build_decision_provider(Settings(clinloop_decision_mode="http"))
                 if experiment.agent_provider == "http"

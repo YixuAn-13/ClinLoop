@@ -101,11 +101,17 @@ def _tool_call(
 
 
 class DemoWorkflow:
-    def __init__(self, session: Session, job: WorkflowJobRow | None = None):
+    def __init__(
+        self,
+        session: Session,
+        job: WorkflowJobRow | None = None,
+        *,
+        investigation_mode: str | None = None,
+    ):
         self.session = session
         self.as_of = utcnow()
         self.decision_mode = job.decision_mode if job is not None else "scripted"
-        self.investigation_mode = get_settings().clinloop_investigation_mode
+        self.investigation_mode = investigation_mode or get_settings().clinloop_investigation_mode
         self.model_name = job.model_name if job is not None else None
         self.model_decision = job.model_decision if job is not None else None
         self.tools = workflow_tools(session)
@@ -614,6 +620,15 @@ class DemoWorkflow:
         }
 
 
-def handle_event(session: Session, event: ClinicalEvent) -> None:
+def handle_event(
+    session: Session,
+    event: ClinicalEvent,
+    *,
+    investigation_mode: str | None = None,
+) -> None:
     """Stage writes in the transaction owned by the persistent worker."""
-    DemoWorkflow(session, session.get(WorkflowJobRow, event.event_id)).handle(event)
+    DemoWorkflow(
+        session,
+        session.get(WorkflowJobRow, event.event_id),
+        investigation_mode=investigation_mode,
+    ).handle(event)

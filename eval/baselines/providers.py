@@ -146,9 +146,15 @@ class HTTPModelProvider:
             raise ValueError(
                 "endpoint must use HTTPS (or loopback HTTP), without URL credentials/query/fragment"
             )
-        if not isinstance(api_key, str) or not api_key.strip() or any(c in api_key for c in "\r\n"):
-            raise ValueError("a nonempty API key is required")
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,199}", model) or api_key in model:
+        if (
+            not isinstance(api_key, str)
+            or (not local_http and not api_key.strip())
+            or any(c in api_key for c in "\r\n")
+        ):
+            raise ValueError("a nonempty API key is required for remote HTTPS endpoints")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,199}", model) or (
+            api_key and api_key in model
+        ):
             raise ValueError("a public model identifier is required")
         if (
             isinstance(timeout, bool)
@@ -199,9 +205,8 @@ class HTTPModelProvider:
                 follow_redirects=False,
                 trust_env=False,
             ) as client:
-                response = client.post(
-                    self._endpoint, json=body, headers={"Authorization": f"Bearer {self._api_key}"}
-                )
+                headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+                response = client.post(self._endpoint, json=body, headers=headers)
             if response.status_code < 200 or response.status_code >= 300:
                 raise ModelProviderError("MODEL_HTTP_ERROR")
             if len(response.content) > 2_000_000:
@@ -245,8 +250,12 @@ def real_http_provider() -> HTTPModelProvider:
     CLINLOOP_EVAL_TIMEOUT_SECONDS optionally sets the timeout (default 30).
     Merely having environment configuration does not enable external inference.
     """
-    names = ("CLINLOOP_EVAL_ENDPOINT", "CLINLOOP_EVAL_MODEL", "CLINLOOP_EVAL_API_KEY")
-    if any(not os.environ.get(name, "").strip() for name in names):
+    endpoint = os.environ.get("CLINLOOP_EVAL_ENDPOINT", "").strip()
+    model = os.environ.get("CLINLOOP_EVAL_MODEL", "").strip()
+    api_key = os.environ.get("CLINLOOP_EVAL_API_KEY", "").strip()
+    parsed = urlsplit(endpoint)
+    local_http = parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+    if not endpoint or not model or (not local_http and not api_key):
         raise ValueError(
             "real HTTP provider requires explicit endpoint/model/API key configuration"
         )
@@ -255,8 +264,8 @@ def real_http_provider() -> HTTPModelProvider:
     except ValueError:
         raise ValueError("invalid HTTP provider timeout configuration") from None
     return HTTPModelProvider(
-        endpoint=os.environ[names[0]],
-        model=os.environ[names[1]],
-        api_key=os.environ[names[2]],
+        endpoint=endpoint,
+        model=model,
+        api_key=api_key,
         timeout=timeout,
     )
