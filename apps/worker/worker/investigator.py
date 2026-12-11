@@ -629,7 +629,7 @@ class DynamicInvestigator:
         )
         result = self.tools.read_scoped(name, mcp_scope)
         return ToolObservation(
-            tool_name=f"get_scoped_{name.removeprefix('get_')}",
+            tool_name=name,
             scope=scope,
             records=result.records,
             searched_sources=result.searched_sources,

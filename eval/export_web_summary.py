@@ -217,7 +217,7 @@ def build_web_summary(input_dir: Path) -> dict[str, Any]:
                     {
                         "step": 3,
                         "kind": "ACT",
-                        "tool": "get_scoped_orders",
+                        "tool": "get_orders",
                         "reason": "未发现医生确认，继续追查医嘱与标本采集执行链补齐上下文",
                         "result": "命中 EVT-1001-ORDER 与 EVT-1001-EXECUTION",
                     },

@@ -122,7 +122,7 @@ def test_dynamic_path_a_unacknowledged_chases_orders_in_three_tools(
             assert tool_names == [
                 "get_scoped_labs",
                 "get_scoped_progress_notes",
-                "get_scoped_orders",
+                "get_orders",
             ]
             assert run.payload["investigation_mode"] == "dynamic"
             assert run.payload["investigation_outcome"] == "NEEDS_FOLLOWUP"
