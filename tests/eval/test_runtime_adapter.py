@@ -96,7 +96,7 @@ def test_failed_worker_provider_call_is_kept_in_the_eval_result():
         timeout_seconds = 1.0
 
         async def decide(self, request):
-            assert len(request.followup_options) == 1
+            assert len(request.followup_options) == 4
             assert set(request.model_dump()) == {"note_text", "followup_options"}
             raise DecisionProviderError("MODEL_TIMEOUT")
 

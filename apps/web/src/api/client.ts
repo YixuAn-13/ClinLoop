@@ -14,6 +14,8 @@ import type {
   ReadyItem,
   ReviewAction,
   ReviewResponse,
+  ScenarioState,
+  ScenarioStepResponse,
   TimelineResponse,
   WaitingItem,
 } from './types';
@@ -149,6 +151,23 @@ export class ApiClient {
   }
   getDemoStatus(signal?: AbortSignal) {
     return this.request<DemoStatus>('/demo/status', { signal });
+  }
+  getDemoScenarioState(signal?: AbortSignal) {
+    return this.request<ScenarioState>('/demo/scenario/state', { signal });
+  }
+  stepDemoScenario(step?: number, signal?: AbortSignal) {
+    return this.request<ScenarioStepResponse>('/demo/scenario/step', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(step !== undefined ? { step } : {}),
+      signal,
+    });
+  }
+  resetDemoScenario(signal?: AbortSignal) {
+    return this.request<ScenarioState>('/demo/scenario/reset', {
+      method: 'POST',
+      signal,
+    });
   }
   listReady(actor: Clinician, signal: AbortSignal) {
     return this.request<ReadyItem[]>('/worklist', {

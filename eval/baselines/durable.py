@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from functools import partial
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
 from apps.api.app.db import build_engine, session_scope
@@ -154,7 +156,12 @@ class DurableClinLoopAdapter:
         handoff_event = event.event_type is EventType.HANDOFF_STARTED
         if self.config.trigger_mode == "handoff" and not handoff_event:
             return HandlerResult()
-        while run_pending(engine, handle_event, model_provider=self.model_provider):
+        if not self.config.memory_enabled:
+            with session_scope(engine) as session:
+                session.execute(delete(WorkflowWaitRow))
+                session.execute(delete(OpenLoopRow))
+        handler = partial(handle_event, investigation_mode=self.config.tool_policy)
+        while run_pending(engine, handler, model_provider=self.model_provider):
             pass
         with session_scope(engine) as session:
             output = self._observations(session, context)
@@ -177,12 +184,31 @@ class DurableClinLoopAdapter:
     def _register_model_options(session: Session, event: ClinicalEvent) -> None:
         item = event.payload.pop("item_key")
         encounter = session.get(Encounter, event.encounter_id)
-        option = {
-            "item_key": item,
-            "label": "Follow up the laboratory item in this synthetic note.",
-        }
-        encounter.payload = {**encounter.payload, "followup_options": [option]}
-        event.payload["followup_options"] = [option]
+        candidates = [
+            {
+                "item_key": item,
+                "label": "Follow up the laboratory item specified in this clinician note.",
+            },
+            {
+                "item_key": f"{item}-DIST-URINE",
+                "label": "Follow up an unrelated routine urine culture check.",
+            },
+            {
+                "item_key": f"{item}-DIST-ELEC",
+                "label": "Follow up an unrelated routine serum electrolyte panel.",
+            },
+            {
+                "item_key": f"{item}-DIST-CXR",
+                "label": "Follow up an unrelated chest radiograph imaging check.",
+            },
+        ]
+        # Deterministic permutation so the target option is not fixed at index 0.
+        options = sorted(
+            candidates,
+            key=lambda opt: sha256(f"{item}:{opt['item_key']}".encode()).hexdigest(),
+        )
+        encounter.payload = {**encounter.payload, "followup_options": options}
+        event.payload["followup_options"] = options
 
     def _observations(self, session: Session, context: VisibleContext) -> HandlerResult:
         result = HandlerResult()
