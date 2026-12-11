@@ -7,8 +7,10 @@ from sqlalchemy.orm import Session
 
 from apps.api.app.db import build_engine, session_factory
 from apps.api.app.repositories import ClinicalEventRepository, PatientRepository
+from apps.api.app.settings import get_settings
 from apps.api.app.testing import create_schema
 from apps.mcp_server.mcp_server.adapters import RepositoryTools
+from apps.worker.worker.workflow_tools import workflow_tools
 from packages.contracts import ActorRef, ClinicalEvent, EventType
 from packages.contracts.runtime import (
     FollowupIntentCandidate,
@@ -45,6 +47,17 @@ def session() -> Iterator[Session]:
         session.commit()
         yield session
     engine.dispose()
+
+
+def test_blank_endpoint_overrides_dotenv_for_in_process_tools(session, monkeypatch, tmp_path):
+    (tmp_path / ".env").write_text("CLINLOOP_MCP_ENDPOINT=http://127.0.0.1:8001/mcp\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CLINLOOP_MCP_ENDPOINT", " ")
+    get_settings.cache_clear()
+    try:
+        assert isinstance(workflow_tools(session), RepositoryTools)
+    finally:
+        get_settings.cache_clear()
 
 
 def add_event(
@@ -101,6 +114,28 @@ def test_scoped_labs_returns_only_visible_matching_patient_encounter_and_item(
     assert observed.searched_sources == ["LABS"]
     assert [event.event_id for event in observed.records] == ["lab-a", "lab-b", "lab-at-cutoff"]
     assert observed.records[-1].ingested_at == AS_OF
+
+
+@pytest.mark.parametrize(
+    ("method", "event_type"),
+    [
+        ("get_scoped_orders", EventType.ORDER_UPDATED),
+        ("get_scoped_consults", EventType.CONSULT_NOTE_CREATED),
+    ],
+)
+def test_scoped_orders_and_consults_only_return_visible_matching_records(
+    session: Session, scope: InvestigationScope, method: str, event_type: EventType
+) -> None:
+    add_event(session, "visible", event_type=event_type)
+    add_event(session, "other-encounter", event_type=event_type, encounter_id="E-OLD")
+    add_event(session, "other-patient", event_type=event_type, patient_id="P-B", encounter_id="E-B")
+    add_event(session, "too-late", event_type=event_type, received_at=AFTER)
+    add_event(session, "other-item", event_type=event_type, payload={"item_key": "sample-2"})
+    session.commit()
+
+    observed = getattr(RepositoryTools(session), method)(scope)
+    assert observed.ok
+    assert [record.event_id for record in observed.records] == ["visible"]
 
 
 def test_scoped_notes_requires_an_actual_clinician_response_link(

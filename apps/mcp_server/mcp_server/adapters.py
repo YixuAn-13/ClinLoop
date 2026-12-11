@@ -243,6 +243,23 @@ class RepositoryTools:
             tool_name=tool_name, scope=scope, records=records, searched_sources=["LABS"], ok=True
         )
 
+    def _observe_read(self, name: str, scope: InvestigationScope) -> ToolObservation:
+        result = self.read_scoped(name, MCPReadScope.model_validate(scope.model_dump()))
+        return ToolObservation(
+            tool_name=name,
+            scope=scope,
+            records=result.records,
+            searched_sources=result.searched_sources,
+            ok=result.ok,
+            error_code=result.error_code,
+        )
+
+    def get_scoped_orders(self, scope: InvestigationScope) -> ToolObservation:
+        return self._observe_read("get_orders", scope)
+
+    def get_scoped_consults(self, scope: InvestigationScope) -> ToolObservation:
+        return self._observe_read("get_consults", scope)
+
     def get_scoped_progress_notes(
         self, scope: InvestigationScope, *, result_event_id: str
     ) -> ToolObservation:

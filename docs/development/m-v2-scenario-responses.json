@@ -1,0 +1,100 @@
+{
+  "step7": {
+    "step": 7,
+    "event_ids": [],
+    "summary": "生成患者 A 交接草稿（待人工核对封存）",
+    "state": {
+      "total_steps": 7,
+      "current_step": 7,
+      "steps": [
+        {
+          "index": 1,
+          "title": "两位患者查房计划与医嘱入库",
+          "status": "DONE"
+        },
+        {
+          "index": 2,
+          "title": "患者 B 尿培养结果先到",
+          "status": "DONE"
+        },
+        {
+          "index": 3,
+          "title": "患者 A 其他标本结果到达（隔离不唤醒）",
+          "status": "DONE"
+        },
+        {
+          "index": 4,
+          "title": "患者 A 血培养阳性结果到达（含重复 409 验证）",
+          "status": "DONE"
+        },
+        {
+          "index": 5,
+          "title": "医生确认 A 结果并建立同标本药敏等待",
+          "status": "DONE"
+        },
+        {
+          "index": 6,
+          "title": "患者 A 药敏结果到达（二次恢复取证）",
+          "status": "DONE"
+        },
+        {
+          "index": 7,
+          "title": "生成患者 A 交接草稿（待人工核对封存）",
+          "status": "DONE"
+        }
+      ]
+    },
+    "duplicate_check_status": null,
+    "handoff_id": "HAND-8e7a228c8803"
+  },
+  "step4": {
+    "step": 4,
+    "event_ids": [
+      "EVT-1002"
+    ],
+    "summary": "患者 A 血培养阳性结果到达（含重复 409 验证）",
+    "state": {
+      "total_steps": 7,
+      "current_step": 3,
+      "steps": [
+        {
+          "index": 1,
+          "title": "两位患者查房计划与医嘱入库",
+          "status": "DONE"
+        },
+        {
+          "index": 2,
+          "title": "患者 B 尿培养结果先到",
+          "status": "DONE"
+        },
+        {
+          "index": 3,
+          "title": "患者 A 其他标本结果到达（隔离不唤醒）",
+          "status": "DONE"
+        },
+        {
+          "index": 4,
+          "title": "患者 A 血培养阳性结果到达（含重复 409 验证）",
+          "status": "PENDING"
+        },
+        {
+          "index": 5,
+          "title": "医生确认 A 结果并建立同标本药敏等待",
+          "status": "PENDING"
+        },
+        {
+          "index": 6,
+          "title": "患者 A 药敏结果到达（二次恢复取证）",
+          "status": "PENDING"
+        },
+        {
+          "index": 7,
+          "title": "生成患者 A 交接草稿（待人工核对封存）",
+          "status": "PENDING"
+        }
+      ]
+    },
+    "duplicate_check_status": 409,
+    "handoff_id": null
+  }
+}

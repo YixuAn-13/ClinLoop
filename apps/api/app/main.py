@@ -27,6 +27,7 @@ from apps.api.app.dependencies import (
 )
 from apps.api.app.routes import (
     audit,
+    demo_control,
     events,
     evidence,
     handoff,
@@ -105,6 +106,7 @@ def create_app(*, event_publisher: EventPublisher | None = None) -> FastAPI:
     application.include_router(handoff.router, prefix=settings.api_prefix)
     application.include_router(trace.router, prefix=settings.api_prefix)
     application.include_router(worklist.router, prefix=settings.api_prefix)
+    application.include_router(demo_control.router, prefix=settings.api_prefix)
 
     @application.exception_handler(ValueError)
     async def _value_error_handler(_request: Request, exc: ValueError) -> JSONResponse:

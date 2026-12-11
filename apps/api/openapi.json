@@ -1135,6 +1135,96 @@
           }
         }
       }
+    },
+    "/api/v1/demo/scenario/state": {
+      "get": {
+        "tags": [
+          "demo"
+        ],
+        "summary": "Scenario State",
+        "operationId": "scenario_state_api_v1_demo_scenario_state_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenarioState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/demo/scenario/step": {
+      "post": {
+        "tags": [
+          "demo"
+        ],
+        "summary": "Scenario Step",
+        "operationId": "scenario_step_api_v1_demo_scenario_step_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/StepRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/demo/scenario/reset": {
+      "post": {
+        "tags": [
+          "demo"
+        ],
+        "summary": "Reset Scenario",
+        "operationId": "reset_scenario_api_v1_demo_scenario_reset_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenarioState"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1920,6 +2010,131 @@
           "review_status"
         ],
         "title": "ReviewResponse"
+      },
+      "ScenarioState": {
+        "properties": {
+          "total_steps": {
+            "type": "integer",
+            "title": "Total Steps",
+            "default": 7
+          },
+          "current_step": {
+            "type": "integer",
+            "title": "Current Step"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "current_step",
+          "steps"
+        ],
+        "title": "ScenarioState"
+      },
+      "ScenarioStep": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "DONE"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "title",
+          "status"
+        ],
+        "title": "ScenarioStep"
+      },
+      "StepRequest": {
+        "properties": {
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 7.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          }
+        },
+        "type": "object",
+        "title": "StepRequest"
+      },
+      "StepResponse": {
+        "properties": {
+          "step": {
+            "type": "integer",
+            "title": "Step"
+          },
+          "event_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Event Ids"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ScenarioState"
+          },
+          "duplicate_check_status": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "const": 409
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Check Status"
+          },
+          "handoff_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handoff Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "event_ids",
+          "summary",
+          "state"
+        ],
+        "title": "StepResponse"
       },
       "TimelineEntry": {
         "properties": {
