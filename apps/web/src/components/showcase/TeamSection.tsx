@@ -31,21 +31,30 @@ export function TeamSection() {
           </div>
           <ul>
             <li>
-              <CheckCircle2 size={14} /> 持久化作业队列、双患者异步恢复与独立
-              PostgreSQL 16.16 并发队列验证
+              <CheckCircle2 size={14} />
+              <span>
+                持久化作业队列、双患者异步恢复与独立 PostgreSQL 16.16
+                并发队列验证
+              </span>
             </li>
             <li>
-              <CheckCircle2 size={14} /> 官方 <code>mcp==2.3.0</code>{' '}
-              只读工具扩展（<code>orders/consults</code>）与开源宿主扩展包（含
-              MCP Inspector 实跑截图）
+              <CheckCircle2 size={14} />
+              <span>
+                官方 <code>mcp==2.3.0</code> 只读工具扩展（
+                <code>orders/consults</code>）与开源宿主扩展包（含 MCP Inspector
+                实跑截图）
+              </span>
             </li>
             <li>
-              <CheckCircle2 size={14} /> 演示导演后端接口{' '}
-              <code>/api/v1/demo/scenario/*</code> 与 Windows 一键启动脚本{' '}
-              <code>start_demo.ps1</code>
+              <CheckCircle2 size={14} />
+              <span>
+                演示导演后端接口 <code>/api/v1/demo/scenario/*</code> 与 Windows
+                一键启动脚本 <code>start_demo.ps1</code>
+              </span>
             </li>
             <li>
-              <CheckCircle2 size={14} /> 候选分支独立交叉复核与架构/MCP 讲解审校
+              <CheckCircle2 size={14} />
+              <span>候选分支独立交叉复核与架构/MCP 讲解审校</span>
             </li>
           </ul>
         </article>
@@ -59,21 +68,31 @@ export function TeamSection() {
           </div>
           <ul>
             <li>
-              <CheckCircle2 size={14} /> 项目 V2.0 总蓝图拍板、仓库治理与空
-              SQLite / 独立 MCP 独立复验
+              <CheckCircle2 size={14} />
+              <span>
+                项目 V2.0 总蓝图拍板、仓库治理与空 SQLite / 独立 MCP 独立复验
+              </span>
             </li>
             <li>
-              <CheckCircle2 size={14} /> 轻量动态多步工具调查器（
-              <code>investigator.py</code>，≤6 步/30s
-              预算、双路径分叉与反幻觉证据校验）
+              <CheckCircle2 size={14} />
+              <span>
+                轻量动态多步工具调查器（<code>investigator.py</code>，≤6 步/30s
+                预算、双路径分叉与反幻觉证据校验）
+              </span>
             </li>
             <li>
-              <CheckCircle2 size={14} /> 100 例全量机制消融（去记忆 / 仅交接 /
-              动态工具）与 16 例 4 选项真实 LLM 对照框架及数据导出
+              <CheckCircle2 size={14} />
+              <span>
+                100 例全量机制消融（去记忆 / 仅交接 / 动态工具）与 16 例 4
+                选项真实 LLM 对照框架及数据导出
+              </span>
             </li>
             <li>
-              <CheckCircle2 size={14} /> 医生工作台视觉升级、演示导演栏集成、6
-              板块课程展示网站及答辩 PPT/视频总控
+              <CheckCircle2 size={14} />
+              <span>
+                医生工作台视觉升级、演示导演栏集成、6 板块课程展示网站及答辩
+                PPT/视频总控
+              </span>
             </li>
           </ul>
         </article>

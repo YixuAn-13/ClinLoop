@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
-from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from eval.freeze_dataset import load_manifest, write_json
+from eval.freeze_dataset import DatasetManifest, _dataset_hash, load_manifest, write_json
 from eval.models import SyntheticCase
-from eval.replay.replayer import canonicalize
 
 
 def select_stratified_16(cases: list[SyntheticCase]) -> list[SyntheticCase]:
@@ -282,22 +280,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.write_subset_16:
         manifest_100 = load_manifest(args.input_dir / "manifest-100.json")
         subset = select_stratified_16(manifest_100.cases)
-        canonical = [canonicalize(c) for c in subset]
-        digest = sha256(
-            json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode(
-                "utf-8"
-            )
-        ).hexdigest()
-        write_json(
-            args.write_subset_16,
-            {
-                "schema_version": "1.0",
-                "seed": manifest_100.seed,
-                "case_count": len(subset),
-                "dataset_sha256": digest,
-                "cases": canonical,
-            },
+        manifest_16 = DatasetManifest(
+            seed=manifest_100.seed,
+            case_count=len(subset),
+            dataset_sha256=_dataset_hash(subset),
+            cases=subset,
         )
+        write_json(args.write_subset_16, manifest_16.model_dump(mode="json"))
 
     summary = build_web_summary(args.input_dir)
     write_json(args.output, summary)
