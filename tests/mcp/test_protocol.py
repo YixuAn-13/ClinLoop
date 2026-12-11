@@ -67,6 +67,15 @@ def services(tmp_path_factory) -> Iterator[tuple[str, InvestigationScope, str]]:
         save_event("LAB-FUTURE", source_time=cutoff + timedelta(seconds=1))
         save_event("LAB-LATE", received_at=cutoff + timedelta(seconds=1))
         save_event("LAB-SPOOF", role="PHYSICIAN")
+        for kind in (EventType.ORDER_UPDATED, EventType.CONSULT_NOTE_CREATED):
+            save_event(f"{kind.value}-visible", kind=kind, role="PHYSICIAN")
+            save_event(f"{kind.value}-old", kind=kind, role="PHYSICIAN", encounter="ENC-OLD")
+            save_event(
+                f"{kind.value}-late",
+                kind=kind,
+                role="PHYSICIAN",
+                received_at=cutoff + timedelta(seconds=1),
+            )
         for item in ("S-1", "S-2"):
             save_event(
                 f"NOTE-{item}",
@@ -105,6 +114,29 @@ def services(tmp_path_factory) -> Iterator[tuple[str, InvestigationScope, str]]:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=5)
+
+
+@pytest.mark.parametrize(
+    ("method", "expected"),
+    [
+        ("get_scoped_orders", "ORDER_UPDATED-visible"),
+        ("get_scoped_consults", "CONSULT_NOTE_CREATED-visible"),
+    ],
+)
+def test_network_and_repository_reads_agree(services, method, expected):
+    from apps.mcp_server.mcp_server.adapters import RepositoryTools
+    from apps.worker.worker.workflow_tools import NetworkWorkflowTools
+
+    endpoint, scope, database_url = services
+    engine = build_engine(database_url)
+    try:
+        with session_scope(engine) as session:
+            local = getattr(RepositoryTools(session), method)(scope)
+            network = getattr(NetworkWorkflowTools(endpoint, session), method)(scope)
+            assert network.model_dump(exclude={"call_id"}) == local.model_dump()
+            assert [record.event_id for record in network.records] == [expected]
+    finally:
+        engine.dispose()
 
 
 async def test_mcp_client_can_initialize_list_and_call(services) -> None:

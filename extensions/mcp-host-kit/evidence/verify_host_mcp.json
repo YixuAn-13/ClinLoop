@@ -1,0 +1,305 @@
+{
+  "endpoint": "http://127.0.0.1:18573/mcp",
+  "protocol_version": "2025-11-25",
+  "tools": [
+    "get_consults",
+    "get_handoff",
+    "get_labs",
+    "get_orders",
+    "get_patient_evidence",
+    "get_patient_snapshot",
+    "get_progress_notes",
+    "get_recent_events"
+  ],
+  "observations": {
+    "get_patient_snapshot": {
+      "tool_name": "get_patient_snapshot",
+      "scope": {
+        "patient_id": "P-1001",
+        "encounter_id": "ENC-2001",
+        "as_of": "2026-12-09T14:32:55.197724Z",
+        "item_key": null
+      },
+      "records": [],
+      "searched_sources": [
+        "ENCOUNTERS"
+      ],
+      "ok": true,
+      "error_code": null
+    },
+    "get_recent_events": {
+      "tool_name": "get_recent_events",
+      "scope": {
+        "patient_id": "P-1001",
+        "encounter_id": "ENC-2001",
+        "as_of": "2026-12-09T14:32:55.197724Z",
+        "item_key": null
+      },
+      "records": [
+        {
+          "event_id": "EVT-1001",
+          "patient_id": "P-1001",
+          "encounter_id": "ENC-2001",
+          "event_type": "NOTE_CREATED",
+          "event_time": "2026-12-09T03:41:49.255244Z",
+          "source_time": "2026-12-09T03:42:49.255244Z",
+          "payload_ref": "NOTE-5001",
+          "actor": {
+            "actor_id": "DR-001",
+            "role": "PHYSICIAN",
+            "display_name": "Dr. Synth (fictional)"
+          },
+          "payload": {
+            "text": "今天复查血培养，结果出来后再决定下一步。",
+            "item_key": "SPEC-3001:BLOOD_CULTURE",
+            "goal": "跟进本次血培养结果"
+          },
+          "ingested_at": "2026-12-09T14:32:49.278863Z"
+        },
+        {
+          "event_id": "EVT-1001-ORDER",
+          "patient_id": "P-1001",
+          "encounter_id": "ENC-2001",
+          "event_type": "ORDER_UPDATED",
+          "event_time": "2026-12-09T03:51:49.255244Z",
+          "source_time": "2026-12-09T03:52:49.255244Z",
+          "payload_ref": "ORDER-ENC-2001-ORDER",
+          "actor": {
+            "actor_id": "DR-001",
+            "role": "PHYSICIAN",
+            "display_name": "Dr. Synth (fictional)"
+          },
+          "payload": {
+            "item_key": "SPEC-3001:BLOOD_CULTURE",
+            "stage": "ORDER",
+            "text": "复查血培养：医嘱已登记"
+          },
+          "ingested_at": "2026-12-09T14:32:49.408160Z"
+        },
+        {
+          "event_id": "EVT-1001-EXECUTION",
+          "patient_id": "P-1001",
+          "encounter_id": "ENC-2001",
+          "event_type": "ORDER_UPDATED",
+          "event_time": "2026-12-09T04:11:49.255244Z",
+          "source_time": "2026-12-09T04:12:49.255244Z",
+          "payload_ref": "ORDER-ENC-2001-EXECUTION",
+          "actor": {
+            "actor_id": "DR-001",
+            "role": "PHYSICIAN",
+            "display_name": "Dr. Synth (fictional)"
+          },
+          "payload": {
+            "item_key": "SPEC-3001:BLOOD_CULTURE",
+            "stage": "EXECUTION",
+            "text": "复查血培养：已采集标本"
+          },
+          "ingested_at": "2026-12-09T14:32:49.422906Z"
+        },
+        {
+          "event_id": "EVT-DEMO-A-OTHER",
+          "patient_id": "P-1001",
+          "encounter_id": "ENC-2001",
+          "event_type": "LAB_RESULT_CREATED",
+          "event_time": "2026-12-09T08:51:49.255244Z",
+          "source_time": "2026-12-09T08:52:49.255244Z",
+          "payload_ref": "LAB-DEMO-A-OTHER",
+          "actor": {
+            "actor_id": "LAB-001",
+            "role": "LABORATORY",
+            "display_name": "Synthetic Lab System"
+          },
+          "payload": {
+            "text": "另一份标本的合成血培养结果已发布。",
+            "item_key": "SPEC-3999:BLOOD_CULTURE",
+            "specimen_id": "SPEC-3999",
+            "panel": "BLOOD_CULTURE"
+          },
+          "ingested_at": "2026-12-09T14:32:51.625398Z"
+        },
+        {
+          "event_id": "EVT-1002",
+          "patient_id": "P-1001",
+          "encounter_id": "ENC-2001",
+          "event_type": "LAB_RESULT_CREATED",
+          "event_time": "2026-12-09T09:01:49.255244Z",
+          "source_time": "2026-12-09T09:02:49.255244Z",
+          "payload_ref": "LAB-8821",
+          "actor": {
+            "actor_id": "LAB-001",
+            "role": "LABORATORY",
+            "display_name": "Synthetic Lab System"
+          },
+          "payload": {
+            "text": "本次合成血培养结果为阳性。",
+            "item_key": "SPEC-3001:BLOOD_CULTURE",
+            "specimen_id": "SPEC-3001",
+            "panel": "BLOOD_CULTURE",
+            "result": "POSITIVE"
+          },
+          "ingested_at": "2026-12-09T14:32:52.764127Z"
+        }
+      ],
+      "searched_sources": [
+        "CLINICAL_EVENTS"
+      ],
+      "ok": true,
+      "error_code": null
+    },
+    "get_orders": {
+      "tool_name": "get_orders",
+      "scope": {
+        "patient_id": "P-1001",
+        "encounter_id": "ENC-2001",
+        "as_of": "2026-12-09T14:32:55.197724Z",
+        "item_key": "SPEC-3001:BLOOD_CULTURE"
+      },
+      "records": [
+        {
+          "event_id": "EVT-1001-ORDER",
+          "patient_id": "P-1001",
+          "encounter_id": "ENC-2001",
+          "event_type": "ORDER_UPDATED",
+          "event_time": "2026-12-09T03:51:49.255244Z",
+          "source_time": "2026-12-09T03:52:49.255244Z",
+          "payload_ref": "ORDER-ENC-2001-ORDER",
+          "actor": {
+            "actor_id": "DR-001",
+            "role": "PHYSICIAN",
+            "display_name": "Dr. Synth (fictional)"
+          },
+          "payload": {
+            "item_key": "SPEC-3001:BLOOD_CULTURE",
+            "stage": "ORDER",
+            "text": "复查血培养：医嘱已登记"
+          },
+          "ingested_at": "2026-12-09T14:32:49.408160Z"
+        },
+        {
+          "event_id": "EVT-1001-EXECUTION",
+          "patient_id": "P-1001",
+          "encounter_id": "ENC-2001",
+          "event_type": "ORDER_UPDATED",
+          "event_time": "2026-12-09T04:11:49.255244Z",
+          "source_time": "2026-12-09T04:12:49.255244Z",
+          "payload_ref": "ORDER-ENC-2001-EXECUTION",
+          "actor": {
+            "actor_id": "DR-001",
+            "role": "PHYSICIAN",
+            "display_name": "Dr. Synth (fictional)"
+          },
+          "payload": {
+            "item_key": "SPEC-3001:BLOOD_CULTURE",
+            "stage": "EXECUTION",
+            "text": "复查血培养：已采集标本"
+          },
+          "ingested_at": "2026-12-09T14:32:49.422906Z"
+        }
+      ],
+      "searched_sources": [
+        "ORDERS"
+      ],
+      "ok": true,
+      "error_code": null
+    },
+    "get_labs": {
+      "tool_name": "get_labs",
+      "scope": {
+        "patient_id": "P-1001",
+        "encounter_id": "ENC-2001",
+        "as_of": "2026-12-09T14:32:55.197724Z",
+        "item_key": "SPEC-3001:BLOOD_CULTURE"
+      },
+      "records": [
+        {
+          "event_id": "EVT-1002",
+          "patient_id": "P-1001",
+          "encounter_id": "ENC-2001",
+          "event_type": "LAB_RESULT_CREATED",
+          "event_time": "2026-12-09T09:01:49.255244Z",
+          "source_time": "2026-12-09T09:02:49.255244Z",
+          "payload_ref": "LAB-8821",
+          "actor": {
+            "actor_id": "LAB-001",
+            "role": "LABORATORY",
+            "display_name": "Synthetic Lab System"
+          },
+          "payload": {
+            "text": "本次合成血培养结果为阳性。",
+            "item_key": "SPEC-3001:BLOOD_CULTURE",
+            "specimen_id": "SPEC-3001",
+            "panel": "BLOOD_CULTURE",
+            "result": "POSITIVE"
+          },
+          "ingested_at": "2026-12-09T14:32:52.764127Z"
+        }
+      ],
+      "searched_sources": [
+        "LABS"
+      ],
+      "ok": true,
+      "error_code": null
+    },
+    "get_consults": {
+      "tool_name": "get_consults",
+      "scope": {
+        "patient_id": "P-1001",
+        "encounter_id": "ENC-2001",
+        "as_of": "2026-12-09T14:32:55.197724Z",
+        "item_key": null
+      },
+      "records": [],
+      "searched_sources": [
+        "CONSULTS"
+      ],
+      "ok": true,
+      "error_code": null
+    },
+    "get_progress_notes": {
+      "tool_name": "get_progress_notes",
+      "scope": {
+        "patient_id": "P-1001",
+        "encounter_id": "ENC-2001",
+        "as_of": "2026-12-09T14:32:55.197724Z",
+        "item_key": "SPEC-3001:BLOOD_CULTURE"
+      },
+      "records": [],
+      "searched_sources": [
+        "LABS",
+        "NOTES"
+      ],
+      "ok": true,
+      "error_code": null
+    },
+    "get_handoff": {
+      "tool_name": "get_handoff",
+      "scope": {
+        "patient_id": "P-1001",
+        "encounter_id": "ENC-2001",
+        "as_of": "2026-12-09T14:32:55.197724Z",
+        "item_key": null
+      },
+      "records": [],
+      "searched_sources": [
+        "HANDOFF"
+      ],
+      "ok": true,
+      "error_code": null
+    },
+    "get_patient_evidence": {
+      "tool_name": "get_patient_evidence",
+      "scope": {
+        "patient_id": "P-1001",
+        "encounter_id": "ENC-2001",
+        "as_of": "2026-12-09T14:32:55.197724Z",
+        "item_key": null
+      },
+      "records": [],
+      "searched_sources": [
+        "PATIENT_EVIDENCE"
+      ],
+      "ok": true,
+      "error_code": null
+    }
+  }
+}
